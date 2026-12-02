@@ -133,7 +133,13 @@ CardList()
 
 The lift shows the whole app at once, at under half its size. When the thing being tuned is near the top of the screen and its real size matters, press the button at the end of the panel's header: the app grows back to fill the screen, the panel stays where it is and lies over the app's foot, and the button's two chevrons turn to point inward. Press it again and the app lifts back into its preview.
 
-The choice is remembered, between panels and between launches, and can be set like any other option: `FineTuneSettings.shared.appSize = .full`. The button does not close the panel; the three-finger tap, a drag down, a tap on the backdrop and your own button do. At full size there is no backdrop to tap.
+The button does not close the panel; the three-finger tap, a drag down, a tap on the backdrop and your own button do. At full size there is no backdrop to tap.
+
+## What a launch starts with
+
+Every launch starts with the app lifted and the panel at its regular height, a little under half the screen. Drag the panel's top edge to make it taller or shorter, or press the button to leave the app full size, and that is kept for as long as the app runs: close the panel, go back a page, open another screen's panel, and it is how you left it. It is not stored, so nobody launches the app to find the panel where the last session left it.
+
+Both can be set like any other option (`FineTuneSettings.shared.appSize = .full`), and a launch argument sets what a launch starts with, for a screenshot: `-FineTune.appSize full`, `-FineTune.detent tall`.
 
 ## Design options
 
@@ -147,8 +153,8 @@ FineTune's own look is a set of options, so you can try them and settle on one. 
 | Tabs | pills, underline | `-FineTune.tabs underline` |
 | Sliders | fill, grip, line, glass, glassFill | `-FineTune.slider glassFill` |
 | Around the app | bare, ring, shadow | `-FineTune.previewFrame shadow` |
-| The app | lifted, full | `-FineTune.appSize full` |
-| Opens at | compact, regular, tall | `-FineTune.detent tall` |
+| The app | lifted, full (each launch starts lifted) | `-FineTune.appSize full` |
+| Opens at | compact, regular, tall (each launch starts at regular) | `-FineTune.detent tall` |
 | Opens with | threeFingerTap, tripleTap, off | `-FineTune.openGesture tripleTap` |
 | Haptics | on, off | `-FineTune.haptics NO` |
 

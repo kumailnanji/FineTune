@@ -3,10 +3,14 @@
 //  FineTune
 //
 //  The panel's own design options: its look, how tall the rows are, how
-//  the tabs and sliders are drawn, how much room the app keeps, and what
-//  opens the panel. They are stored in
-//  UserDefaults under `FineTune.*`, so they hold between launches and
-//  can be set from launch arguments (`-FineTune.look light`).
+//  the tabs and sliders are drawn, and what opens the panel. They are
+//  stored in UserDefaults under `FineTune.*`, so they hold between
+//  launches and can be set from launch arguments (`-FineTune.look light`).
+//
+//  Two things are held here and not stored: whether the app is lifted,
+//  and how tall the panel is. A change to either lasts for as long as
+//  the app runs, from one panel and one screen to the next. Each launch
+//  starts with the app lifted and the panel at its regular height.
 //
 //  `TunePage.panelAppearance()` puts every one of these in a tab, so the
 //  panel can be used to tune itself.
@@ -130,7 +134,7 @@ public enum FineTunePreviewFrame: String, FineTuneOption {
 
 /// How much room the app keeps while the panel is open. The button at
 /// the end of the panel's header moves between the two, and the choice
-/// is remembered.
+/// is kept for as long as the app runs. Each launch starts lifted.
 public enum FineTuneAppSize: String, FineTuneOption {
     /// The app shrinks into a preview above the panel, all of it in
     /// view. The reference design.
@@ -167,7 +171,8 @@ public enum FineTuneGesture: String, FineTuneOption {
 }
 
 /// How much of the screen the panel takes. Dragging the panel's top
-/// edge moves between these.
+/// edge moves between these, and the height is kept for as long as the
+/// app runs. Each launch starts at `regular`.
 public enum FineTuneDetent: String, FineTuneOption {
     /// About a third: the largest preview.
     case compact
@@ -206,10 +211,12 @@ public final class FineTuneSettings: ObservableObject {
     @Published public var corners: FineTuneCorners { didSet { store(corners, Key.corners) } }
     @Published public var previewFrame: FineTunePreviewFrame { didSet { store(previewFrame, Key.previewFrame) } }
     @Published public var openGesture: FineTuneGesture { didSet { store(openGesture, Key.openGesture) } }
-    /// Whether the app is lifted into a preview or left full size.
-    @Published public var appSize: FineTuneAppSize { didSet { store(appSize, Key.appSize) } }
-    /// The height the panel opens at.
-    @Published public var detent: FineTuneDetent { didSet { store(detent, Key.detent) } }
+    /// Whether the app is lifted into a preview or left full size. Kept
+    /// while the app runs, not stored: each launch starts lifted.
+    @Published public var appSize: FineTuneAppSize
+    /// The height the panel opens at. Kept while the app runs, not
+    /// stored: each launch starts at `regular`.
+    @Published public var detent: FineTuneDetent
     /// Ticks as a slider crosses a step, a choice changes, a switch flips.
     @Published public var haptics: Bool { didSet { defaults.set(haptics, forKey: Key.haptics) } }
 
@@ -223,7 +230,9 @@ public final class FineTuneSettings: ObservableObject {
         static let corners = "FineTune.corners"
         static let previewFrame = "FineTune.previewFrame"
         static let openGesture = "FineTune.openGesture"
+        /// Launch argument only: the app's size this launch starts with.
         static let appSize = "FineTune.appSize"
+        /// Launch argument only: the height this launch starts with.
         static let detent = "FineTune.detent"
         static let haptics = "FineTune.haptics"
         /// Launch argument: open the panel as soon as one is on screen.
@@ -232,8 +241,15 @@ public final class FineTuneSettings: ObservableObject {
         static let tab = "FineTune.tab"
     }
 
-    init(defaults: UserDefaults = .standard) {
+    /// - Parameter launchArguments: the options given on launch, read
+    ///   from the process when `nil`.
+    init(defaults: UserDefaults = .standard, launchArguments: [String: Any]? = nil) {
         self.defaults = defaults
+        // The app's size and the panel's height start each launch from
+        // the design. They are read from the launch arguments alone,
+        // never from what is stored, so a launch does not begin where
+        // the last one was left (or where an earlier version stored it).
+        let arguments = launchArguments ?? UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
         look = Self.load(Key.look, from: defaults) ?? .dark
         density = Self.load(Key.density, from: defaults) ?? .regular
         tabs = Self.load(Key.tabs, from: defaults) ?? .pills
@@ -241,8 +257,8 @@ public final class FineTuneSettings: ObservableObject {
         corners = Self.load(Key.corners, from: defaults) ?? .round
         previewFrame = Self.load(Key.previewFrame, from: defaults) ?? .ring
         openGesture = Self.load(Key.openGesture, from: defaults) ?? .threeFingerTap
-        appSize = Self.load(Key.appSize, from: defaults) ?? .lifted
-        detent = Self.load(Key.detent, from: defaults) ?? .regular
+        appSize = (arguments[Key.appSize] as? String).flatMap(FineTuneAppSize.init(rawValue:)) ?? .lifted
+        detent = (arguments[Key.detent] as? String).flatMap(FineTuneDetent.init(rawValue:)) ?? .regular
         haptics = defaults.object(forKey: Key.haptics) as? Bool ?? true
     }
 

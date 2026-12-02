@@ -20,15 +20,14 @@ final class FineTuneExampleUITests: XCTestCase {
     }
 
     /// Launches on a page: the one with every preset by default, which
-    /// most of these tests drive. `nil` is the home screen. The app
-    /// starts lifted whatever was last chosen, unless `appSize` is
-    /// `nil`, which leaves it to what the app remembers.
-    private func launch(_ extra: [String] = [], screen: String? = "together", appSize: String? = "lifted") {
+    /// most of these tests drive. `nil` is the home screen. Nothing is
+    /// said about the app's size or the panel's height: each launch
+    /// starts lifted at the regular height on its own.
+    private func launch(_ extra: [String] = [], screen: String? = "together") {
         app?.terminate()
         app = XCUIApplication()
         app.launchArguments += ["-FineTune.haptics", "NO", "-FineTune.look", "dark", "-FineTune.slider", "fill",
-                                "-FineTune.detent", "regular", "-FineTune.openGesture", "threeFingerTap"] + extra
-        if let appSize { app.launchArguments += ["-FineTune.appSize", appSize] }
+                                "-FineTune.openGesture", "threeFingerTap"] + extra
         if let screen { app.launchArguments += ["-example.screen", screen] }
         app.launch()
     }
@@ -274,32 +273,56 @@ final class FineTuneExampleUITests: XCTestCase {
         XCTAssertEqual(expandButton.frame.minY, button.minY, accuracy: 0.5)
     }
 
-    /// The choice outlives the panel and the app: closed and opened
-    /// again, and launched again, the app is still full size.
-    func testTheWholeScreenIsRemembered() {
+    /// A change of size is kept while the app runs: the panel closed
+    /// and opened again, and the page left and come back to, it is how
+    /// it was left. A launch starts from the design again: the app
+    /// lifted, the panel at its regular height.
+    func testAChangeOfSizeLastsUntilTheAppIsLaunchedAgain() {
         let fullWidth = navigationBar.frame.width
         openPanel()
+        let liftedWidth = navigationBar.frame.width
+        let regularTop = expandButton.frame.minY
+        XCTAssertEqual(expandButton.value as? String, "Lifted")
+
+        // Made taller, and the app left full size.
+        let grip = app.buttons["FineTune.tab.Shape"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
+        grip.press(forDuration: 0.05, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: -140)))
+        Thread.sleep(forTimeInterval: 0.9)
+        let tallTop = expandButton.frame.minY
+        XCTAssertLessThan(tallTop, regularTop - 40, "the panel should be taller")
         expandButton.tap()
         Thread.sleep(forTimeInterval: 1.1)
+        XCTAssertEqual(expandButton.value as? String, "Full screen")
 
-        // Closed from the app's own button, at full size.
+        // Closed from the app's own button, and opened again.
         app.buttons["page.tune"].tap()
         XCTAssertTrue(expandButton.waitForNonExistence(timeout: 3))
+        Thread.sleep(forTimeInterval: 0.6)
         openPanel()
-        XCTAssertEqual(expandButton.value as? String, "Full screen")
-        XCTAssertEqual(navigationBar.frame.width, fullWidth, accuracy: 0.5, "opening again should not lift the app")
-
-        // Launched again, with nothing said about the size.
-        launch(appSize: nil)
-        openPanel()
-        XCTAssertEqual(expandButton.value as? String, "Full screen", "the choice should survive a launch")
+        XCTAssertEqual(expandButton.value as? String, "Full screen", "opening again should keep the app full size")
         XCTAssertEqual(navigationBar.frame.width, fullWidth, accuracy: 0.5)
+        XCTAssertEqual(expandButton.frame.minY, tallTop, accuracy: 0.5, "and the panel at the height it was left")
 
-        // Put back, for whoever runs the app next.
-        expandButton.tap()
-        Thread.sleep(forTimeInterval: 1.1)
-        XCTAssertEqual(expandButton.value as? String, "Lifted")
-        XCTAssertLessThan(navigationBar.frame.width, fullWidth * 0.7)
+        // Back a page, and in again.
+        app.buttons["page.tune"].tap()
+        XCTAssertTrue(expandButton.waitForNonExistence(timeout: 3))
+        Thread.sleep(forTimeInterval: 0.6)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["home.All together"].waitForExistence(timeout: 3))
+        app.buttons["home.All together"].tap()
+        XCTAssertTrue(app.buttons["page.tune"].waitForExistence(timeout: 3))
+        Thread.sleep(forTimeInterval: 0.6)
+        openPanel()
+        XCTAssertEqual(expandButton.value as? String, "Full screen", "leaving the page should not undo the choice")
+        XCTAssertEqual(navigationBar.frame.width, fullWidth, accuracy: 0.5)
+        XCTAssertEqual(expandButton.frame.minY, tallTop, accuracy: 0.5)
+
+        // Launched again: back to the design.
+        launch()
+        openPanel()
+        XCTAssertEqual(expandButton.value as? String, "Lifted", "a launch should start lifted")
+        XCTAssertEqual(navigationBar.frame.width, liftedWidth, accuracy: 0.5)
+        XCTAssertEqual(expandButton.frame.minY, regularTop, accuracy: 0.5, "with the panel at its regular height")
     }
 
     // MARK: Opening without a button
@@ -437,7 +460,7 @@ final class FineTuneExampleUITests: XCTestCase {
     func testTheHomeScreenNamesTheKitAndLeadsToEveryPage() {
         launch(screen: nil)
         XCTAssertTrue(app.staticTexts["home.version"].waitForExistence(timeout: 3))
-        XCTAssertEqual(app.staticTexts["home.version"].label, "Version 0.1.0")
+        XCTAssertEqual(app.staticTexts["home.version"].label, "Version 0.1.1")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'FineTune'")).firstMatch.exists)
 
         for name in ["Slider", "Stepper", "Toggle", "Choice", "Colour", "Action", "Readout", "Note",

@@ -418,20 +418,60 @@ struct SettingsTests {
         #expect(FineTuneSettings(defaults: defaults).look == .light)
     }
 
-    @Test("Whether the app is lifted or full size is remembered, and resets to lifted")
-    func appSizePersists() throws {
+    @Test("The app's size and the panel's height last while the app runs, and each launch starts from the design")
+    func sizeAndHeightLastForTheLaunch() throws {
         let name = "FineTuneTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
 
-        let settings = FineTuneSettings(defaults: defaults)
+        let settings = FineTuneSettings(defaults: defaults, launchArguments: [:])
         #expect(settings.appSize == .lifted)
-        settings.appSize = .full
+        #expect(settings.detent == .regular)
 
-        let reloaded = FineTuneSettings(defaults: defaults)
-        #expect(reloaded.appSize == .full)
-        reloaded.reset()
-        #expect(FineTuneSettings(defaults: defaults).appSize == .lifted)
+        // Changed, they stay changed: nothing puts them back while the app runs.
+        settings.appSize = .full
+        settings.detent = .tall
+        settings.look = .light
+        #expect(settings.appSize == .full)
+        #expect(settings.detent == .tall)
+
+        // The next launch starts from the design: neither was stored.
+        let relaunched = FineTuneSettings(defaults: defaults, launchArguments: [:])
+        #expect(relaunched.appSize == .lifted)
+        #expect(relaunched.detent == .regular)
+        #expect(relaunched.look == .light, "the design options are still stored")
+        #expect(defaults.object(forKey: "FineTune.appSize") == nil)
+        #expect(defaults.object(forKey: "FineTune.detent") == nil)
+
+        // A value an earlier version stored is left unread.
+        defaults.set("full", forKey: "FineTune.appSize")
+        defaults.set("tall", forKey: "FineTune.detent")
+        let upgraded = FineTuneSettings(defaults: defaults, launchArguments: [:])
+        #expect(upgraded.appSize == .lifted)
+        #expect(upgraded.detent == .regular)
+
+        // Resetting the panel puts them back at once.
+        settings.reset()
+        #expect(settings.appSize == .lifted)
+        #expect(settings.detent == .regular)
+    }
+
+    @Test("A launch argument sets the size and the height a launch starts with, for a screenshot")
+    func launchArgumentsSetTheStart() throws {
+        let name = "FineTuneTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        let settings = FineTuneSettings(defaults: defaults,
+                                        launchArguments: ["FineTune.appSize": "full", "FineTune.detent": "tall"])
+        #expect(settings.appSize == .full)
+        #expect(settings.detent == .tall)
+
+        // A value that names nothing falls back to the design.
+        let unknown = FineTuneSettings(defaults: defaults,
+                                       launchArguments: ["FineTune.appSize": "huge", "FineTune.detent": "medium"])
+        #expect(unknown.appSize == .lifted)
+        #expect(unknown.detent == .regular)
 
         #expect(FineTuneAppSize.allCases.map(\.rawValue) == ["lifted", "full"])
         #expect(FineTuneAppSize.full.title == "Full screen")
