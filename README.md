@@ -1,0 +1,271 @@
+<img src="Design/icon.png" width="96" alt="The FineTune icon: a knob with a pointer and eleven ticks">
+
+# FineTune
+
+A tuning panel for SwiftUI prototypes that does not cover what you are tuning.
+
+Opening it lifts the app into a live preview at the top of the screen and puts the dials underneath. The preview is the real app, still running and still taking touches, so every change is seen as it is made.
+
+> **Inspired by [DialKit](https://github.com/joshpuckett/dialkit) by Josh Puckett.** DialKit is where this idea comes from: dialling in an interface's values live, on the real thing, instead of guessing in code. FineTune brings that to SwiftUI and adds one idea of its own, lifting the app instead of covering it. Huge thanks to Josh for the work and for sharing it. Building for the web? Use DialKit.
+>
+> FineTune is a separate project, written from scratch in Swift. It is not affiliated with DialKit or endorsed by it.
+
+![The app on its own, lifted above the dark panel, lifted above the light panel, and left full size under the panel](Design/Screens/lift.png)
+
+```swift
+import FineTune
+
+struct CardScreen: View {
+    @State private var radius = 20.0
+    @State private var showsShadow = true
+
+    var body: some View {
+        Card(radius: radius, shadow: showsShadow)
+            .fineTune("Card") {
+                TuneSlider("Corner radius", value: $radius, in: 0...40, step: 1, default: 20, unit: .points)
+                TuneToggle("Shadow", isOn: $showsShadow)
+            }
+    }
+}
+```
+
+Tap the screen with three fingers and the panel opens. Tap again, tap the empty space around the app, or drag the panel down, and the app is back at full size.
+
+## Install
+
+Swift Package Manager, iOS 18 or later.
+
+- In Xcode: File, Add Package Dependencies, `https://github.com/kumailnanji/FineTune.git`, branch `main`.
+- In a `Package.swift`: `.package(url: "https://github.com/kumailnanji/FineTune.git", branch: "main")`.
+- With XcodeGen: add it under `packages:` and as a dependency of the app target.
+
+## A panel is a list of presets
+
+A panel is described, not drawn. You list preset controls bound to state the screen reads; FineTune lays them out, sizes them for a thumb, and styles them. That is what lets an agent build a good panel from a list of values, and what keeps every panel in every prototype feeling the same.
+
+| Preset | For | In the hand |
+| --- | --- | --- |
+| `TuneSlider` | A number you sweep: size, radius, opacity, duration | The whole row is the track. Rest a finger on it and it answers; drag anywhere along it. The designed value is marked; a double-tap returns to it. |
+| `TuneStepper` | A small count, or a number where each step is a decision | Large minus and plus. Hold to repeat. |
+| `TuneToggle` | On or off | Tap the row. |
+| `TuneChoice` | One of a few named options | Tap for the next option, or drag along the row to step through them. Two or three short options show side by side; long lists open a menu. |
+| `TuneColor` | One of a few colours | Dots. `TuneChoice` with `swatch:` does the same for an enum. |
+| `TuneAction` | Replay, reset, present something | Tap the row. Roles: normal, prominent, destructive. |
+| `TuneReadout` | A value to watch | Not tappable, and does not look it. |
+| `TuneNote` | A sentence among the controls | |
+
+Every preset takes `.disabled(_:)`. `if`, `if/else` and `for` work inside a panel.
+
+Rows are 52 pt tall by default and each one is a single target: nothing needs aiming, because your eyes are on the app above.
+
+### Numbers
+
+```swift
+TuneSlider("Row height", value: $rowHeight, in: 44...64, step: 2, default: 52, unit: .points)
+TuneSlider("Duration", value: $duration, in: 0.1...1.2, step: 0.05, default: 0.35, unit: .seconds)
+TuneSlider("Opacity", value: $opacity, in: 0...1, default: 0.6, unit: .percent)
+TuneStepper("Columns", value: $columns, in: 1...4)
+```
+
+Units: `.points`, `.seconds`, `.percent` (a 0 to 1 value shown as 0 to 100), `.degrees`, `.multiplier`, `.custom("fps")`. Decimal places follow from the step.
+
+### Choices
+
+```swift
+TuneChoice("Dividers", selection: $dividers) { $0.title }          // an enum, your names
+TuneChoice("Layout", selection: $layout)                           // an enum, names from the cases
+TuneChoice("Photo", selection: $photoID, options: ids) { title(for: $0) }
+TuneChoice("Tint", selection: $tint, swatch: { $0.color }) { $0.title }
+```
+
+## Tabs and sections
+
+Long panels are split into pages, shown as tabs across the top, and optionally into collapsible sections within a page.
+
+```swift
+.fineTune("Tiles", isPresented: $showsPanel) {
+    TunePage("Shape", systemImage: "square.on.circle") {
+        TuneSlider("Corner radius", value: $radius, in: 0...48, step: 1, default: 24, unit: .points)
+        TuneToggle("Outline", isOn: $outline)
+    }
+    TunePage("Letters", systemImage: "textformat") {
+        TuneSection("Title") {
+            TuneChoice("Weight", selection: $titleWeight)
+        }
+        TuneSection("Caption") {
+            TuneChoice("Weight", selection: $captionWeight)
+        }
+    }
+}
+```
+
+Give each page a symbol. When the titles do not all fit, the strip keeps every tab in reach by showing the open tab's title and the others as symbols. It scrolls only if that does not fit either, or if a page has no symbol. The open tab is remembered per panel.
+
+## Opening and closing
+
+- **Three-finger tap**, anywhere: on the app, on the lifted preview, or on the panel. This is the default and needs no code.
+- **The toolbar button**: `FineTuneButton(isPresented:)`, the kit's dial. See below.
+- **From code**: `FineTuner.present()`, `.dismiss()`, `.toggle()`.
+- **Drag the panel's header** up or down to move between three heights (about a third, under half, over half of the screen). Drag it down past the lowest to close.
+- **Tap the backdrop**: the empty space beside the lifted app, or between it and the panel, closes the panel. A tap on the lifted app itself still goes to the app.
+
+The gesture can be changed to a triple tap with one finger, or turned off: `FineTuneSettings.shared.openGesture = .tripleTap`.
+
+### The toolbar button
+
+A screen that can be tuned says so with the dial in its navigation bar:
+
+```swift
+@State private var showsPanel = false
+
+CardList()
+    .toolbar {
+        ToolbarItem(placement: .topBarTrailing) {
+            FineTuneButton(isPresented: $showsPanel)
+        }
+    }
+    .fineTune("Card", isPresented: $showsPanel) { ... }
+```
+
+`FineTuneButton` draws the kit's dial and toggles the binding, so the button that opened the panel also closes it. The toolbar sizes it as it sizes its own items; it needs no frame or style. Outside a toolbar it is an ordinary button with a title beside the dial: add `.labelStyle(.iconOnly)` for the dial alone.
+
+## Lifted, or full size
+
+The lift shows the whole app at once, at under half its size. When the thing being tuned is near the top of the screen and its real size matters, press the button at the end of the panel's header: the app grows back to fill the screen, the panel stays where it is and lies over the app's foot, and the button's two chevrons turn to point inward. Press it again and the app lifts back into its preview.
+
+The choice is remembered, between panels and between launches, and can be set like any other option: `FineTuneSettings.shared.appSize = .full`. The button does not close the panel; the three-finger tap, a drag down, a tap on the backdrop and your own button do. At full size there is no backdrop to tap.
+
+## Design options
+
+FineTune's own look is a set of options, so you can try them and settle on one. Add `TunePage.panelAppearance()` as the last page of a panel to change them live:
+
+| Option | Values | Launch argument |
+| --- | --- | --- |
+| Colours | light, dark | `-FineTune.look light` |
+| Rows | compact (44 pt), regular (52), roomy (60) | `-FineTune.density roomy` |
+| Corners | round, soft, square | `-FineTune.corners soft` |
+| Tabs | pills, underline | `-FineTune.tabs underline` |
+| Sliders | fill, grip, line, glass, glassFill | `-FineTune.slider glassFill` |
+| Around the app | bare, ring, shadow | `-FineTune.previewFrame shadow` |
+| The app | lifted, full | `-FineTune.appSize full` |
+| Opens at | compact, regular, tall | `-FineTune.detent tall` |
+| Opens with | threeFingerTap, tripleTap, off | `-FineTune.openGesture tripleTap` |
+| Haptics | on, off | `-FineTune.haptics NO` |
+
+They are kept between launches. Set them in code through `FineTuneSettings.shared`, and return to the reference design with `FineTuneSettings.shared.reset()`.
+
+There are two glass sliders, and both are plain until touched. `glass` is the grip at rest: while a finger rests on the row or drags it, the grip swells into a lens of Liquid Glass that bends the fill as it passes and slides under the number when it reaches it. `glassFill` is the fill at rest: while the row is held nothing rises to meet the finger, the fill itself turns to a slab of Liquid Glass, a hair inside the row's edge. Both need iOS 26; before that the glass is frosted.
+
+## For screenshots and agents
+
+Two launch arguments open a panel without a touch, so a build can be checked by looking:
+
+```bash
+xcrun simctl launch <udid> <bundle id> -FineTune.open YES -FineTune.tab 2
+xcrun simctl io <udid> screenshot groups.png
+```
+
+`-FineTune.open YES` opens the first panel that comes on screen. `-FineTune.tab <n>` picks the page, counted from zero.
+
+Rows, tabs and the header's button carry accessibility identifiers for UI tests: `FineTune.row.<label>`, `FineTune.tab.<title>`, `FineTune.expand`. A row's accessibility value is its current value, and the button's is `Lifted` or `Full screen`. The button is there exactly while a panel is open.
+
+## Skills
+
+`skills/` holds three skills that teach a coding agent to use the kit:
+
+| Skill | Use it to |
+| --- | --- |
+| `finetune-panel` | Build a panel for a screen: find the state, choose a preset per value, shape the pages, word the labels, verify by screenshot |
+| `finetune-migrate` | Turn an existing config sheet (a `Form` of pickers, toggles and steppers) into a panel |
+| `finetune-extend` | Add a preset, a look, or another option to FineTune itself |
+
+They load automatically when working in this repository. To use them in another project from a checkout of this one:
+
+```bash
+scripts/install-skills.sh /path/to/project     # links them into that project's .claude/skills
+scripts/install-skills.sh --user               # links them for every project
+```
+
+### In a project that only depends on FineTune
+
+A project that adds the package by URL has no checkout to link from. Point its agent at the skill instead, with a few lines in the project's `CLAUDE.md` or `AGENTS.md`:
+
+```markdown
+## Tuning panels
+
+This project uses FineTune (https://github.com/kumailnanji/FineTune) to tune screens while they run.
+
+- Asked for controls, dials, a config or a settings sheet for a screen: build a FineTune panel, not a sheet.
+- Asked for one more control: add a row to that screen's panel.
+- A screen with a panel has `FineTuneButton(isPresented:)` in its navigation bar.
+- Before writing or changing a panel, read and follow
+  https://raw.githubusercontent.com/kumailnanji/FineTune/main/skills/finetune-panel/SKILL.md
+```
+
+## The example
+
+![The home screen, the slider's page, the two glass sliders' states, and the slider's page lifted above its panel](Design/Screens/showcase.png)
+
+`Example/` is the kit, shown. It opens on the mark and the name, the version, and what FineTune is, and leads to:
+
+- **A page per preset.** The real control to try on a row of tiles, then every state it can be in, one under the other: resting, held, off the designed value, at an end, disabled, and each style and layout. The rows on these pages are the kit's own, so changing the colours, the row height or the slider style in the panel restyles the whole page.
+- **All together.** Every preset tuning the same tiles, grouped into three tabs: the reference for what a finished panel looks like.
+
+Every page has its own panel. Three fingers, or the button in the bar, opens it.
+
+```bash
+open Example/FineTuneExample.xcodeproj
+
+# Start on a page, scrolled to a state, to look at it without a touch
+xcrun simctl launch <udid> com.kumailnanji.FineTuneExample -example.screen slider -example.anchor "Glass fill"
+
+# Unit tests (geometry, panel description, formatting, settings)
+xcodebuild -scheme FineTune -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
+
+# Real touches against the example
+cd Example
+xcodebuild -project FineTuneExample.xcodeproj -scheme FineTuneExample \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
+```
+
+The project is generated with XcodeGen from `Example/project.yml` and checked in. Run `xcodegen generate` in `Example/` after adding or moving files.
+
+## How it works
+
+FineTune moves the app's own windows rather than re-hosting your view. Every window in the scene is scaled and re-centred into the preview and its corners rounded to match the display, so sheets, covers and alerts shrink along with the app and stay interactive. A window behind draws the backdrop and the ring; a window in front holds the panel and lets touches outside it fall through to the app.
+
+Everything on screen is placed from one number, the y of the panel's top edge, and one spring drives it. A drag takes over mid-flight and hands back with its velocity. Closing puts every window back exactly as it was.
+
+Full size is the same arrangement with the windows left untransformed: the panel's window is still in front and still lets touches outside the panel through, so the app goes on working under it.
+
+## Limits
+
+- iPhone, portrait. iPad, landscape and multiple scenes have not been tried.
+- Tested in the iOS simulator only so far: haptics and the feel of the gestures on a device are unverified.
+- There is no text-entry preset. Use a `TuneChoice` of sample values.
+- One panel at a time: the last one declared among the screens on show.
+- The keyboard coming up in the lifted app has not been tested.
+- At full size the panel covers the foot of the app. Nothing tells the app's scroll views to leave room for it: lift the app, or drag the panel lower, to reach what is under it.
+- With a text field focused, iOS has its own three-finger tap (the edit menu). Use the triple tap or a button on screens that are mostly typing.
+- The preview's corners match the display by reading its corner radius through a key that is not public API, behind a check, with a fallback. For an App Store build, wrap the `.fineTune` modifier in `#if DEBUG`.
+
+## Layout
+
+```
+Sources/FineTune/
+  FineTune.swift            the .fineTune modifier and FineTuner
+  FineTuneButton.swift      the toolbar button
+  Resources/                the dial the button draws
+  Spec/                     presets, pages and sections: the panel as data
+  Panel/                    the panel's views: header, tabs, rows; rows drawn in place for the example
+  Presentation/             the lift: geometry, windows, the opening gesture
+  Settings/                 design options and the tokens resolved from them
+Tests/FineTuneTests/        unit tests
+Example/                    the example app and its UI tests
+skills/                     agent skills
+Design/                     the icon and the screenshots this page shows
+```
+
+## Licence
+
+MIT. See [`LICENSE`](LICENSE). Copyright (c) 2026 Kumail Nanji.
