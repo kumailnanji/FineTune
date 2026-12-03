@@ -13,7 +13,7 @@ Read `README.md` in the FineTune repo for the full API. This file is the procedu
 
 Look for `import FineTune` or a `FineTune` package reference in the project. If it is missing, add it:
 
-- Xcode project: add the package `https://github.com/kumailnanji/FineTune.git` (branch `main`) to the app target. With XcodeGen, add it under `packages:` and as a target dependency, then regenerate.
+- Xcode project: add the package `https://github.com/kumailnanji/FineTune.git` (Up to Next Major Version from `0.1.1`) to the app target. With XcodeGen, add it under `packages:` and as a target dependency, then regenerate.
 - While developing FineTune itself, point at the local checkout instead (`path: ../FineTune`). Xcode loads a local package in one open project at a time: while FineTune's own example project is open, another project that points at the same folder reports "Missing package product 'FineTune'". Close one of them, or give the other project its own copy of the package.
 
 iOS 18 or later.

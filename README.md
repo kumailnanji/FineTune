@@ -35,8 +35,8 @@ Tap the screen with three fingers and the panel opens. Tap again, tap the empty 
 
 Swift Package Manager, iOS 18 or later.
 
-- In Xcode: File, Add Package Dependencies, `https://github.com/kumailnanji/FineTune.git`, branch `main`.
-- In a `Package.swift`: `.package(url: "https://github.com/kumailnanji/FineTune.git", branch: "main")`.
+- In Xcode: File, Add Package Dependencies, `https://github.com/kumailnanji/FineTune.git`, Up to Next Major Version from `0.1.1`.
+- In a `Package.swift`: `.package(url: "https://github.com/kumailnanji/FineTune.git", from: "0.1.1")`.
 - With XcodeGen: add it under `packages:` and as a dependency of the app target.
 
 ## A panel is a list of presets
@@ -205,8 +205,10 @@ This project uses FineTune (https://github.com/kumailnanji/FineTune) to tune scr
 - Asked for one more control: add a row to that screen's panel.
 - A screen with a panel has `FineTuneButton(isPresented:)` in its navigation bar.
 - Before writing or changing a panel, read and follow
-  https://raw.githubusercontent.com/kumailnanji/FineTune/main/skills/finetune-panel/SKILL.md
+  https://raw.githubusercontent.com/kumailnanji/FineTune/0.1.1/skills/finetune-panel/SKILL.md
 ```
+
+Use the tag of the version the project depends on, and change it when the dependency is updated. The skill on `main` can describe an API the project does not have yet.
 
 ## The example
 
