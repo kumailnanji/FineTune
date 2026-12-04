@@ -233,9 +233,40 @@ private struct PanelPage: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .id(page.id)
                 .transition(.opacity.combined(with: .scale(scale: 0.985, anchor: .top)))
+            } else {
+                EmptyPanel(title: model.emptyTitle, message: model.emptyMessage)
+                    .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+/// A panel with no pages: an ambient panel, opened where nothing on
+/// screen declares a dial. It says so, and stays open: the app above is
+/// still live, and the panel fills in as soon as something tunable
+/// comes on screen.
+private struct EmptyPanel: View {
+    let title: String
+    let message: String
+    @Environment(\.tuneStyle) private var style
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text(title)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(style.primary)
+            Text(message)
+                .font(style.labelFont)
+                .foregroundStyle(style.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 32)
+        .padding(.top, 44)
+        .frame(maxWidth: .infinity, alignment: .top)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("FineTune.empty")
     }
 }
 

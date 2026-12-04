@@ -7,6 +7,13 @@
 //  stage; they declare a panel with `.fineTune` and the anchor that
 //  modifier plants reports here on every update.
 //
+//  There is one more panel a screen does not declare: the ambient one
+//  (`FineTuner.setAmbientPanel`). It belongs to the app, not to a
+//  screen. Its content is a closure, asked again whenever it may have
+//  changed, so what it shows can follow what is on screen. It opens
+//  where no screen has a panel of its own, and joins the end of a
+//  screen's panel where one does.
+//
 
 import SwiftUI
 import UIKit
@@ -27,24 +34,52 @@ final class TuneCenter: NSObject, UIGestureRecognizerDelegate {
         var wantsPresented: Bool
     }
 
+    /// The panel that belongs to no screen.
+    private struct Ambient {
+        var title: String
+        var emptyTitle: String?
+        var emptyMessage: String?
+        var content: @MainActor () -> [TuneNode]
+    }
+
+    /// What is on the stage.
+    private enum Presented: Equatable {
+        case declared(UUID)
+        case ambient
+    }
+
     private var declarations: [UUID: Declaration] = [:]
     /// Oldest first: the last panel declared is the one a gesture opens.
     private var order: [UUID] = []
-    private var presentedID: UUID?
+    private var ambient: Ambient?
+    private var ambientWantsPresented = false
+    /// Scenes whose windows listen for the gesture whether or not a
+    /// screen in them has declared a panel.
+    private var attachedScenes: [WeakScene] = []
+    private var presented: Presented?
     private var stage: TuneStage?
     /// A stage on its way down. A new panel takes it down at once, so
     /// two stages never move the same windows.
     private var closing: TuneStage?
     private var syncScheduled = false
     private var didAutoOpen = false
-    private var recognizers: [ObjectIdentifier: (window: WeakWindow, recognizer: UITapGestureRecognizer)] = [:]
+    private var recognizers: [ObjectIdentifier: (window: WeakWindow, recognizer: OpenTapRecognizer)] = [:]
     private var subscriptions: Set<AnyCancellable> = []
+    private var windowObservers: [NSObjectProtocol] = []
+    private var lastState = FineTuneState(isPresented: false, pageID: nil, pageTitle: nil)
+
+    /// Told whenever the panel opens, closes, or turns to another page.
+    var onStateChange: (@MainActor (FineTuneState) -> Void)?
 
     private struct WeakWindow {
         weak var window: UIWindow?
     }
 
-    var isPresented: Bool { presentedID != nil }
+    private struct WeakScene {
+        weak var scene: UIWindowScene?
+    }
+
+    var isPresented: Bool { presented != nil }
 
     override private init() {
         super.init()
@@ -65,6 +100,12 @@ final class TuneCenter: NSObject, UIGestureRecognizerDelegate {
                 self.model.touch()
             }
             .store(in: &subscriptions)
+
+        // The open tab, for whoever follows along (`onStateChange`).
+        model.$selectedPage
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.publishState() }
+            .store(in: &subscriptions)
     }
 
     // MARK: Declarations
@@ -83,6 +124,47 @@ final class TuneCenter: NSObject, UIGestureRecognizerDelegate {
         scheduleSync()
     }
 
+    // MARK: The ambient panel
+
+    func setAmbient(title: String, emptyTitle: String?, emptyMessage: String?,
+                    content: @escaping @MainActor () -> [TuneNode]) {
+        ambient = Ambient(title: title, emptyTitle: emptyTitle, emptyMessage: emptyMessage, content: content)
+        scheduleSync()
+    }
+
+    func removeAmbient() {
+        ambient = nil
+        ambientWantsPresented = false
+        scheduleSync()
+    }
+
+    /// The gesture is to work in this scene even where no screen has
+    /// declared a panel: the ambient panel needs somewhere to listen.
+    func attach(to scene: UIWindowScene) {
+        attachedScenes.removeAll { $0.scene == nil }
+        guard !attachedScenes.contains(where: { $0.scene === scene }) else { return }
+        attachedScenes.append(WeakScene(scene: scene))
+        observeWindows()
+        scheduleSync()
+    }
+
+    /// Windows come and go, and an app may clear the recognisers off a
+    /// window it owns: look again whenever either may have happened.
+    private func observeWindows() {
+        guard windowObservers.isEmpty else { return }
+        let names = [UIWindow.didBecomeVisibleNotification, UIWindow.didBecomeKeyNotification,
+                     UIApplication.didBecomeActiveNotification]
+        for name in names {
+            windowObservers.append(NotificationCenter.default.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { [weak self] _ in
+                // After every other observer of the same notification
+                // has had its turn.
+                DispatchQueue.main.async { self?.scheduleSync() }
+            })
+        }
+    }
+
     /// Updates arrive in the middle of SwiftUI's own update, so the
     /// work waits for the turn of the run loop.
     func scheduleSync() {
@@ -98,38 +180,71 @@ final class TuneCenter: NSObject, UIGestureRecognizerDelegate {
         installRecognizers()
         autoOpenIfAsked()
 
-        let wanted = order.last { id in
+        let declared = order.last { id in
             guard let declaration = declarations[id] else { return false }
             return declaration.wantsPresented && declaration.anchor?.window != nil
         }
+        let wanted: Presented? = declared.map(Presented.declared)
+            ?? (ambientWantsPresented && ambient != nil && ambientScene != nil ? .ambient : nil)
 
-        if wanted != presentedID {
+        if wanted != presented {
             if let wanted {
                 present(wanted)
             } else {
                 closeStage()
             }
-        } else if let presentedID, let declaration = declarations[presentedID] {
-            model.show(PanelSpec(title: declaration.title, nodes: declaration.nodes))
+        } else if let presented, let spec = spec(for: presented) {
+            model.show(spec)
+            publishState()
         }
+    }
+
+    /// The description on show: a screen's own pages, then the ambient
+    /// ones.
+    private func spec(for presented: Presented) -> PanelSpec? {
+        switch presented {
+        case let .declared(id):
+            guard let declaration = declarations[id] else { return nil }
+            return PanelSpec(title: declaration.title, nodes: declaration.nodes + (ambient?.content() ?? []))
+        case .ambient:
+            guard let ambient else { return nil }
+            return PanelSpec(title: ambient.title, nodes: ambient.content())
+        }
+    }
+
+    /// The scene the ambient panel opens in: the one in front.
+    private var ambientScene: UIWindowScene? {
+        let scenes = attachedScenes.compactMap(\.scene)
+        return scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
     }
 
     // MARK: Presenting
 
-    private func present(_ id: UUID) {
-        guard let declaration = declarations[id], let window = declaration.anchor?.window,
-              let scene = window.windowScene
-        else { return }
+    private func present(_ target: Presented) {
+        let scene: UIWindowScene
+        let window: UIWindow
+        switch target {
+        case let .declared(id):
+            guard let anchorWindow = declarations[id]?.anchor?.window, let anchorScene = anchorWindow.windowScene
+            else { return }
+            scene = anchorScene
+            window = anchorWindow
+        case .ambient:
+            guard let ambientScene, let front = Self.appWindows(in: ambientScene).first else { return }
+            scene = ambientScene
+            window = ambientScene.keyWindow.flatMap { Self.isAppWindow($0) ? $0 : nil } ?? front
+        }
+        guard let spec = spec(for: target) else { return }
 
         // Another panel was showing: it gives way without a second lift.
-        if let previous = presentedID, previous != id {
-            declarations[previous]?.wantsPresented = false
-            declarations[previous]?.isPresented.wrappedValue = false
-        }
+        if let previous = presented, previous != target { withdraw(previous) }
 
-        presentedID = id
-        let initialPage = settings.launchTab
-        model.show(PanelSpec(title: declaration.title, nodes: declaration.nodes), initialPage: initialPage)
+        presented = target
+        if let ambient {
+            if let emptyTitle = ambient.emptyTitle { model.emptyTitle = emptyTitle }
+            if let emptyMessage = ambient.emptyMessage { model.emptyMessage = emptyMessage }
+        }
+        model.show(spec, initialPage: settings.launchTab)
 
         if stage == nil {
             closing?.tearDown()
@@ -140,19 +255,31 @@ final class TuneCenter: NSObject, UIGestureRecognizerDelegate {
             stage.open()
             installRecognizers()
         }
+        publishState()
+    }
+
+    /// Takes back the wish to be on show, without touching the stage.
+    private func withdraw(_ target: Presented) {
+        switch target {
+        case let .declared(id):
+            declarations[id]?.wantsPresented = false
+            declarations[id]?.isPresented.wrappedValue = false
+        case .ambient:
+            ambientWantsPresented = false
+        }
     }
 
     /// The panel asked to close: a drag down, or the gesture.
     func dismissPresented() {
-        guard let id = presentedID else { return }
-        declarations[id]?.wantsPresented = false
-        declarations[id]?.isPresented.wrappedValue = false
+        guard let presented else { return }
+        withdraw(presented)
         closeStage()
     }
 
     private func closeStage() {
-        presentedID = nil
+        presented = nil
         model.remember()
+        publishState()
         guard let stage else { return }
         self.stage = nil
         closing = stage
@@ -161,18 +288,23 @@ final class TuneCenter: NSObject, UIGestureRecognizerDelegate {
         }
     }
 
-    /// Opens the panel declared last among those on screen.
+    /// Opens the panel declared last among those on screen, or the
+    /// ambient panel where no screen has one.
     func presentLatest() {
-        guard presentedID == nil,
-              let id = order.last(where: { declarations[$0]?.anchor?.window != nil })
-        else { return }
-        declarations[id]?.wantsPresented = true
-        declarations[id]?.isPresented.wrappedValue = true
+        guard presented == nil else { return }
+        if let id = order.last(where: { declarations[$0]?.anchor?.window != nil }) {
+            declarations[id]?.wantsPresented = true
+            declarations[id]?.isPresented.wrappedValue = true
+        } else if ambient != nil, ambientScene != nil {
+            ambientWantsPresented = true
+        } else {
+            return
+        }
         scheduleSync()
     }
 
     func toggle() {
-        if presentedID == nil {
+        if presented == nil {
             presentLatest()
         } else {
             dismissPresented()
@@ -189,15 +321,31 @@ final class TuneCenter: NSObject, UIGestureRecognizerDelegate {
         presentLatest()
     }
 
+    // MARK: Following along
+
+    private func publishState() {
+        let page = presented == nil ? nil : model.page
+        let state = FineTuneState(isPresented: presented != nil, pageID: page?.key, pageTitle: page?.title)
+        guard state != lastState else { return }
+        lastState = state
+        onStateChange?(state)
+    }
+
     // MARK: The opening gesture
 
-    /// The gesture listens on every window a panel was declared in and,
-    /// while a panel is open, on the stage's own windows.
+    /// The gesture listens on every window a panel was declared in, on
+    /// every window of an attached scene and, while a panel is open, on
+    /// the stage's own windows.
     private func installRecognizers() {
         recognizers = recognizers.filter { $0.value.window.window != nil }
         guard settings.openGesture != .off else { return }
 
         var windows = order.compactMap { declarations[$0]?.anchor?.window as UIWindow? }
+        if ambient != nil {
+            for scene in attachedScenes.compactMap(\.scene) {
+                windows.append(contentsOf: Self.appWindows(in: scene))
+            }
+        }
         if let stage {
             windows.append(stage.ground)
             // Three quick taps on the panel are three taps on a row; only
@@ -207,11 +355,11 @@ final class TuneCenter: NSObject, UIGestureRecognizerDelegate {
 
         for window in windows {
             let key = ObjectIdentifier(window)
-            guard recognizers[key] == nil else { continue }
-            let recognizer = UITapGestureRecognizer(target: self, action: #selector(handleOpenGesture(_:)))
-            recognizer.cancelsTouchesInView = false
+            // Still on its window: an app that sweeps a window's
+            // recognisers away takes this one with them.
+            if let existing = recognizers[key], existing.recognizer.view === window { continue }
+            let recognizer = OpenTapRecognizer(target: self, action: #selector(handleOpenGesture(_:)))
             recognizer.delaysTouchesBegan = false
-            recognizer.delaysTouchesEnded = false
             recognizer.delegate = self
             configure(recognizer)
             window.addGestureRecognizer(recognizer)
@@ -229,14 +377,18 @@ final class TuneCenter: NSObject, UIGestureRecognizerDelegate {
         installRecognizers()
     }
 
-    private func configure(_ recognizer: UITapGestureRecognizer) {
+    private func configure(_ recognizer: OpenTapRecognizer) {
         switch settings.openGesture {
         case .threeFingerTap:
             recognizer.numberOfTouchesRequired = 3
             recognizer.numberOfTapsRequired = 1
+            // Three fingers are never meant for the app: they do not also tap what is under them.
+            recognizer.claimsTouches = true
         case .tripleTap:
             recognizer.numberOfTouchesRequired = 1
             recognizer.numberOfTapsRequired = 3
+            // Each of the three is an ordinary tap until the last: the app keeps them.
+            recognizer.claimsTouches = false
         case .off:
             break
         }
@@ -251,6 +403,20 @@ final class TuneCenter: NSObject, UIGestureRecognizerDelegate {
     func gestureRecognizer(_ recognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         true
+    }
+
+    // MARK: Windows
+
+    /// The app's own windows in a scene: not the stage's, and not the
+    /// system's (the keyboard, text effects).
+    static func appWindows(in scene: UIWindowScene) -> [UIWindow] {
+        scene.windows.filter { !$0.isHidden && isAppWindow($0) }
+    }
+
+    static func isAppWindow(_ window: UIWindow) -> Bool {
+        if window is StageWindow { return false }
+        let name = NSStringFromClass(type(of: window))
+        return !(name.contains("Keyboard") || name.contains("TextEffects") || name.hasPrefix("_UI"))
     }
 }
 

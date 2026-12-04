@@ -533,8 +533,11 @@ final class TuneStage: NSObject, UIGestureRecognizerDelegate {
 
 // MARK: - Windows
 
+/// The stage's own windows, as opposed to the app's.
+protocol StageWindow: UIWindow {}
+
 /// A window that only takes the touches meant for the panel.
-final class PassthroughWindow: UIWindow {
+final class PassthroughWindow: UIWindow, StageWindow {
     /// The app keeps the key window. A touch on a window that can take
     /// it would move it here, and UIKit re-fits every window in the
     /// scene when the key window changes (see `holdPlacement()`).
@@ -566,7 +569,7 @@ final class PassthroughWindow: UIWindow {
 }
 
 /// The backdrop's window. Like the panel's, it never takes key status.
-private final class GroundWindow: UIWindow {
+private final class GroundWindow: UIWindow, StageWindow {
     override var canBecomeKey: Bool { false }
 }
 

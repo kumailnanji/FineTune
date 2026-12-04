@@ -334,6 +334,21 @@ final class FineTuneExampleUITests: XCTestCase {
         XCTAssertTrue(expandButton.waitForExistence(timeout: 3), "three fingers on the app should open the panel")
     }
 
+    /// Three fingers belong to the panel. Each lands on a different
+    /// entry here, where each alone would be a tap: none is opened.
+    func testAThreeFingerTapOnTheAppOpensThePanelWithoutPressingWhatIsUnderIt() throws {
+        launch(screen: nil)
+        let version = app.staticTexts["home.version"]
+        XCTAssertTrue(version.waitForExistence(timeout: 3))
+        let above = app.buttons["home.Stepper"].frame
+        let entry = app.buttons["home.Toggle"].frame
+        try threeFingerTap(at: CGPoint(x: entry.midX, y: entry.midY), spread: entry.midY - above.midY, stacked: true)
+        XCTAssertTrue(expandButton.waitForExistence(timeout: 3), "three fingers on the app should open the panel")
+        Thread.sleep(forTimeInterval: 0.9)
+        XCTAssertFalse(app.staticTexts["page.title"].exists, "an entry under the fingers should not have been opened")
+        XCTAssertTrue(version.exists, "the app should still be on its home screen")
+    }
+
     func testAThreeFingerTapOnThePanelClosesItWithoutPressingARow() throws {
         openPanel()
         let outline = row("Outline")
@@ -460,7 +475,7 @@ final class FineTuneExampleUITests: XCTestCase {
     func testTheHomeScreenNamesTheKitAndLeadsToEveryPage() {
         launch(screen: nil)
         XCTAssertTrue(app.staticTexts["home.version"].waitForExistence(timeout: 3))
-        XCTAssertEqual(app.staticTexts["home.version"].label, "Version 0.1.1")
+        XCTAssertEqual(app.staticTexts["home.version"].label, "Version 0.1.2")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'FineTune'")).firstMatch.exists)
 
         for name in ["Slider", "Stepper", "Toggle", "Choice", "Colour", "Action", "Readout", "Note",
@@ -530,14 +545,15 @@ final class FineTuneExampleUITests: XCTestCase {
 
     // MARK: Three fingers
 
-    /// Three fingers down and up together, side by side around `point`.
+    /// Three fingers down and up together, side by side around `point`,
+    /// or one above the other when `stacked`.
     ///
     /// `XCUIElement.tap(withNumberOfTaps:numberOfTouches:)` cannot place
     /// three fingers on this Xcode ("unable to compute coordinates"), so
     /// the touches are put together from the same event records XCTest
     /// builds its own gestures from. Skips, rather than fails, if a
     /// later Xcode takes those away.
-    private func threeFingerTap(at point: CGPoint, spread: CGFloat = 44) throws {
+    private func threeFingerTap(at point: CGPoint, spread: CGFloat = 44, stacked: Bool = false) throws {
         guard let pathClass = NSClassFromString("XCPointerEventPath"),
               let recordClass = NSClassFromString("XCSynthesizedEventRecord")
         else { throw XCTSkip("this Xcode has no event records to build a three-finger tap from") }
@@ -568,7 +584,8 @@ final class FineTuneExampleUITests: XCTestCase {
         ).takeUnretainedValue()
 
         for finger in -1...1 {
-            let spot = CGPoint(x: point.x + CGFloat(finger) * spread, y: point.y)
+            let offset = CGFloat(finger) * spread
+            let spot = stacked ? CGPoint(x: point.x, y: point.y + offset) : CGPoint(x: point.x + offset, y: point.y)
             let path = unsafeBitCast(method_getImplementation(touchDownMethod), to: TouchDown.self)(
                 allocate(pathClass), touchDown, spot, 0
             ).takeUnretainedValue()

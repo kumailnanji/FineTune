@@ -56,7 +56,7 @@ Looks, densities, tab styles, slider styles, corners, the frame around the app, 
 - `TuneStage` applies it: it transforms the app's own windows, so sheets and covers shrink with the app and stay interactive, and it puts every window back exactly in `tearDown()`. Anything it changes on a window it must record in `Tracked` and restore, bounds included.
 - The stage's windows never become key (`canBecomeKey` is `false`). A change of key window makes UIKit re-fit the lifted window to the screen with the scale still on it; see "The app keeps the key window" in `CLAUDE.md` before adding anything to the panel that wants keyboard focus.
 - One spring drives everything (`animate(to:velocity:bounce:)`); a drag picks the animation up mid-flight. Do not add a second animation for a part of the scene.
-- `TuneCenter` decides which panel is showing and owns the opening gesture.
+- `TuneCenter` decides which panel is showing, a screen's or the ambient one, and owns the opening gesture. The gesture is `OpenTapRecognizer`: with three fingers it takes the touch from the app's own recognizers, so opening the panel never presses what is under a finger. A new way to open goes through it.
 
 ## Design rules
 

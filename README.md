@@ -35,8 +35,8 @@ Tap the screen with three fingers and the panel opens. Tap again, tap the empty 
 
 Swift Package Manager, iOS 18 or later.
 
-- In Xcode: File, Add Package Dependencies, `https://github.com/kumailnanji/FineTune.git`, Up to Next Major Version from `0.1.1`.
-- In a `Package.swift`: `.package(url: "https://github.com/kumailnanji/FineTune.git", from: "0.1.1")`.
+- In Xcode: File, Add Package Dependencies, `https://github.com/kumailnanji/FineTune.git`, Up to Next Major Version from `0.1.2`.
+- In a `Package.swift`: `.package(url: "https://github.com/kumailnanji/FineTune.git", from: "0.1.2")`.
 - With XcodeGen: add it under `packages:` and as a dependency of the app target.
 
 ## A panel is a list of presets
@@ -101,9 +101,89 @@ Long panels are split into pages, shown as tabs across the top, and optionally i
 
 Give each page a symbol. When the titles do not all fit, the strip keeps every tab in reach by showing the open tab's title and the others as symbols. It scrolls only if that does not fit either, or if a page has no symbol. The open tab is remembered per panel.
 
+## A panel for the whole app
+
+`.fineTune` gives a screen its panel. Some dials belong to no one screen: a corner radius or a type scale the whole app reads, a component that turns up on many screens, a switch that changes how the app behaves. Those go in the ambient panel. The app sets it once, and three fingers open it on every screen.
+
+```swift
+import FineTune
+import SwiftUI
+
+@main
+struct ShopApp: App {
+    @State private var theme = Theme()   // @Observable, read by every screen
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(theme)
+                .onAppear { setUpTuning() }
+        }
+    }
+
+    private func setUpTuning() {
+        let dials = Bindable(theme)
+        FineTuner.setAmbientPanel("Shop") {
+            TunePage("Theme", id: "theme", systemImage: "paintpalette") {
+                TuneSlider("Corner radius", value: dials.radius, in: 0...32, step: 2, default: 16, unit: .points)
+                TuneToggle("Prices", isOn: dials.showsPrices)
+            }
+        }
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            FineTuner.attach(to: scene)
+        }
+    }
+}
+```
+
+Two calls connect it:
+
+- `FineTuner.setAmbientPanel(_:content:)` describes the panel, with the same pages, sections and presets a screen's panel takes.
+- `FineTuner.attach(to:)` gives it a scene to open in, and makes the opening gesture work on every window of that scene. A screen's panel opens in the window of the screen that declares it; the ambient panel has no screen to say where. Attach each scene once: windows the scene gains later are picked up, and the recognizer is put back if the app clears a window's recognizers. Without it, the ambient pages are seen only at the end of a screen's own panel.
+
+No view declares this panel, so its rows cannot bind to a view's `@State`. Bind them to state that outlives any one screen: an `@Observable` model through `Bindable`, as above, or a `Binding(get:set:)` over a store or user defaults.
+
+### Pages that follow the screen
+
+The content is not built once. FineTune asks for it again each time the panel opens and each time you call `FineTuner.refresh()`, so the panel can show a page for each tunable thing that is on screen at that moment:
+
+```swift
+FineTuner.setAmbientPanel("Shop", emptyMessage: "Nothing on this screen has dials.") {
+    for component in catalog.onScreen {   // however the app knows what is showing
+        TunePage(component.title, id: component.id, systemImage: component.symbol) {
+            TuneSlider("Corner radius", value: component.radius, in: 0...32, default: 16, unit: .points)
+            TuneToggle("Shadow", isOn: component.shadow)
+        }
+    }
+}
+
+// A screen came or went, or a component scrolled into view:
+FineTuner.refresh()
+```
+
+- **Give every page an `id`.** A page with an id is the same page wherever it stands, so the open tab and its folded sections stay with it while the pages around it come and go. Without one a page is known by its position, which suits a panel whose pages never change. Two pages given the same id: the second is known by its position.
+- **Call `refresh()` as often as you like.** The work happens once per turn of the run loop, and nothing is redrawn unless a panel is open.
+- **An empty panel says so.** With no pages to show, the panel reads "Nothing to tune here", stays open over the live app, and fills in at the next `refresh()` that finds something. `emptyTitle:` and `emptyMessage:` set the words.
+
+### With a screen's own panel
+
+A screen that declares a panel keeps it. While that screen is up, three fingers open its panel, with the ambient pages after its own. Everywhere else the ambient panel opens by itself. `FineTuner.present()`, `.dismiss()` and `.toggle()` follow the same rule.
+
+### Following along
+
+`FineTuner.onStateChange` is called when the panel opens, closes or turns to another page, with what is showing: whether a panel is open, and the open page's `id` and title. Use it to mark in the app what the open page is about, with an outline around the component, say.
+
+```swift
+FineTuner.onStateChange = { state in
+    catalog.highlighted = state.isPresented ? state.pageID : nil
+}
+```
+
+`FineTuner.removeAmbientPanel()` takes the panel away again. As with `.fineTune`, keep all of this to builds meant for tuning: wrap the calls in `#if DEBUG` for an App Store build.
+
 ## Opening and closing
 
-- **Three-finger tap**, anywhere: on the app, on the lifted preview, or on the panel. This is the default and needs no code.
+- **Three-finger tap**, anywhere: on the app, on the lifted preview, or on the panel. This is the default and needs no code. Three fingers belong to the panel alone: the button or list row under one of them is not tapped as well.
 - **The toolbar button**: `FineTuneButton(isPresented:)`, the kit's dial. See below.
 - **From code**: `FineTuner.present()`, `.dismiss()`, `.toggle()`.
 - **Drag the panel's header** up or down to move between three heights (about a third, under half, over half of the screen). Drag it down past the lowest to close.
@@ -171,9 +251,9 @@ xcrun simctl launch <udid> <bundle id> -FineTune.open YES -FineTune.tab 2
 xcrun simctl io <udid> screenshot groups.png
 ```
 
-`-FineTune.open YES` opens the first panel that comes on screen. `-FineTune.tab <n>` picks the page, counted from zero.
+`-FineTune.open YES` opens the first panel a screen declares as it comes on screen. `-FineTune.tab <n>` picks the page, counted from zero. The ambient panel opens with the gesture or `FineTuner.present()`.
 
-Rows, tabs and the header's button carry accessibility identifiers for UI tests: `FineTune.row.<label>`, `FineTune.tab.<title>`, `FineTune.expand`. A row's accessibility value is its current value, and the button's is `Lifted` or `Full screen`. The button is there exactly while a panel is open.
+Rows, tabs and the header's button carry accessibility identifiers for UI tests: `FineTune.row.<label>`, `FineTune.tab.<title>`, `FineTune.expand`, and `FineTune.empty` for the words an empty panel shows. A row's accessibility value is its current value, and the button's is `Lifted` or `Full screen`. The button is there exactly while a panel is open.
 
 ## Skills
 
@@ -205,7 +285,7 @@ This project uses FineTune (https://github.com/kumailnanji/FineTune) to tune scr
 - Asked for one more control: add a row to that screen's panel.
 - A screen with a panel has `FineTuneButton(isPresented:)` in its navigation bar.
 - Before writing or changing a panel, read and follow
-  https://raw.githubusercontent.com/kumailnanji/FineTune/0.1.1/skills/finetune-panel/SKILL.md
+  https://raw.githubusercontent.com/kumailnanji/FineTune/0.1.2/skills/finetune-panel/SKILL.md
 ```
 
 Use the tag of the version the project depends on, and change it when the dependency is updated. The skill on `main` can describe an API the project does not have yet.
@@ -227,7 +307,7 @@ open Example/FineTuneExample.xcodeproj
 # Start on a page, scrolled to a state, to look at it without a touch
 xcrun simctl launch <udid> com.kumailnanji.FineTuneExample -example.screen slider -example.anchor "Glass fill"
 
-# Unit tests (geometry, panel description, formatting, settings)
+# Unit tests (geometry, panel description, formatting, settings, the ambient panel)
 xcodebuild -scheme FineTune -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
 
 # Real touches against the example
@@ -251,7 +331,8 @@ Full size is the same arrangement with the windows left untransformed: the panel
 - iPhone, portrait. iPad, landscape and multiple scenes have not been tried.
 - Tested in the iOS simulator only so far: haptics and the feel of the gestures on a device are unverified.
 - There is no text-entry preset. Use a `TuneChoice` of sample values.
-- One panel at a time: the last one declared among the screens on show.
+- One panel at a time: the last one declared among the screens on show, with the ambient pages after its own.
+- While the three-finger tap opens the panel, three fingers down take the touch from the app whether or not they tap. An app with a three-finger gesture of its own should use the triple tap, or turn the gesture off and open the panel from code.
 - The keyboard coming up in the lifted app has not been tested.
 - At full size the panel covers the foot of the app. Nothing tells the app's scroll views to leave room for it: lift the app, or drag the panel lower, to reach what is under it.
 - With a text field focused, iOS has its own three-finger tap (the edit menu). Use the triple tap or a button on screens that are mostly typing.

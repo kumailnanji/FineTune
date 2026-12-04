@@ -20,7 +20,7 @@ public protocol TuneContent {
 /// is nothing to construct by hand.
 public struct TuneNode: TuneContent {
     enum Storage {
-        case page(title: String, symbol: String?, children: [TuneNode])
+        case page(id: String?, title: String, symbol: String?, children: [TuneNode])
         case section(title: String?, footer: String?, children: [TuneNode])
         case control(ControlSpec)
     }
@@ -71,21 +71,29 @@ public enum TuneBuilder {
 /// One tab of a panel. Pages are how a long list of dials stays short:
 /// each tab should fit without much scrolling.
 public struct TunePage: TuneContent {
+    let id: String?
     let title: String
     let symbol: String?
     let children: [TuneNode]
 
     /// - Parameters:
     ///   - title: The tab's name. One word where possible.
+    ///   - id: A name for the page that stays the same while the pages
+    ///     around it come and go. Give one to every page of a panel
+    ///     whose pages change while it is open (an ambient panel): the
+    ///     open tab then follows the page, not its position. Left out,
+    ///     a page is known by its position.
     ///   - systemImage: An optional SF Symbol shown before the title.
-    public init(_ title: String, systemImage: String? = nil, @TuneBuilder content: () -> [TuneNode]) {
+    public init(_ title: String, id: String? = nil, systemImage: String? = nil,
+                @TuneBuilder content: () -> [TuneNode]) {
+        self.id = id
         self.title = title
         self.symbol = systemImage
         self.children = content()
     }
 
     public var _tuneNodes: [TuneNode] {
-        [TuneNode(storage: .page(title: title, symbol: symbol, children: children))]
+        [TuneNode(storage: .page(id: id, title: title, symbol: symbol, children: children))]
     }
 }
 
@@ -124,6 +132,8 @@ struct PanelSpec {
 
 struct PageSpec: Identifiable {
     var id: String
+    /// The id the page was given, if it was given one.
+    var key: String?
     var title: String
     var symbol: String?
     var sections: [SectionSpec]
@@ -149,15 +159,19 @@ extension PanelSpec {
 
         func flushLoose() {
             guard !loose.isEmpty else { return }
-            pages.append(Self.page(title: title, symbol: nil, children: loose, index: pages.count))
+            pages.append(Self.page(key: nil, title: title, symbol: nil, children: loose, index: pages.count))
             loose = []
         }
 
         for node in nodes {
             switch node.storage {
-            case let .page(pageTitle, symbol, children):
+            case let .page(key, pageTitle, symbol, children):
                 flushLoose()
-                pages.append(Self.page(title: pageTitle, symbol: symbol, children: children, index: pages.count))
+                // Two pages given the same id: the second is known by
+                // its position, so ids stay unique.
+                let free = key.flatMap { key in pages.contains { $0.key == key } ? nil : key }
+                pages.append(Self.page(key: free, title: pageTitle, symbol: symbol, children: children,
+                                       index: pages.count))
             case .section, .control:
                 loose.append(node)
             }
@@ -168,8 +182,12 @@ extension PanelSpec {
         self.pages = pages
     }
 
-    private static func page(title: String, symbol: String?, children: [TuneNode], index: Int) -> PageSpec {
-        let pageID = "p\(index)"
+    private static func page(key: String?, title: String, symbol: String?, children: [TuneNode],
+                             index: Int) -> PageSpec {
+        // A page with an id of its own keeps it wherever it stands, and
+        // so do its sections and controls: their values, and which
+        // sections are folded, follow the page.
+        let pageID = key.map { "p:\($0)" } ?? "p\(index)"
         var sections: [SectionSpec] = []
         var loose: [ControlSpec] = []
 
@@ -182,7 +200,7 @@ extension PanelSpec {
         func walk(_ nodes: [TuneNode]) {
             for node in nodes {
                 switch node.storage {
-                case let .page(_, _, children):
+                case let .page(_, _, _, children):
                     walk(children)
                 case let .section(sectionTitle, footer, children):
                     flushLoose()
@@ -196,14 +214,14 @@ extension PanelSpec {
 
         walk(children)
         flushLoose()
-        return PageSpec(id: pageID, title: title, symbol: symbol, sections: sections)
+        return PageSpec(id: pageID, key: key, title: title, symbol: symbol, sections: sections)
     }
 
     private static func controls(in nodes: [TuneNode]) -> [ControlSpec] {
         nodes.flatMap { node -> [ControlSpec] in
             switch node.storage {
             case let .control(control): [control]
-            case let .section(_, _, children), let .page(_, _, children): controls(in: children)
+            case let .section(_, _, children), let .page(_, _, _, children): controls(in: children)
             }
         }
     }

@@ -1,6 +1,6 @@
 ---
 name: finetune-panel
-description: Build a FineTune tuning panel for a SwiftUI screen, with the toolbar button that opens it. Use when asked to add dials, a config, a tuning panel or debug options to a prototype screen, to "make this tweakable", or to expose design values (sizes, radii, spacing, timing, styles, variants) so they can be changed while looking at the screen, in a project that uses or should use the FineTune package. Also use for "add the toolbar", "remove the toolbar", "add the dial" or "the tune button" on a screen that has a panel: this skill says exactly what that button is.
+description: Build a FineTune tuning panel for a SwiftUI screen, with the toolbar button that opens it. Use when asked to add dials, a config, a tuning panel or debug options to a prototype screen, to "make this tweakable", or to expose design values (sizes, radii, spacing, timing, styles, variants) so they can be changed while looking at the screen, in a project that uses or should use the FineTune package. Also use for dials that belong to the whole app and not to one screen (the ambient panel). Also use for "add the toolbar", "remove the toolbar", "add the dial" or "the tune button" on a screen that has a panel: this skill says exactly what that button is.
 ---
 
 # Building a FineTune panel
@@ -13,7 +13,7 @@ Read `README.md` in the FineTune repo for the full API. This file is the procedu
 
 Look for `import FineTune` or a `FineTune` package reference in the project. If it is missing, add it:
 
-- Xcode project: add the package `https://github.com/kumailnanji/FineTune.git` (Up to Next Major Version from `0.1.1`) to the app target. With XcodeGen, add it under `packages:` and as a target dependency, then regenerate.
+- Xcode project: add the package `https://github.com/kumailnanji/FineTune.git` (Up to Next Major Version from `0.1.2`) to the app target. With XcodeGen, add it under `packages:` and as a target dependency, then regenerate.
 - While developing FineTune itself, point at the local checkout instead (`path: ../FineTune`). Xcode loads a local package in one open project at a time: while FineTune's own example project is open, another project that points at the same folder reports "Missing package product 'FineTune'". Close one of them, or give the other project its own copy of the package.
 
 iOS 18 or later.
@@ -128,7 +128,7 @@ These work with or without the toolbar item and need no code:
 - A drag down on the panel's header, or a tap on the empty space around the lifted app, closes it.
 - The button at the end of the panel's header is FineTune's own and does not close anything: it gives the app the whole screen, with the panel over its foot, or lifts it again.
 
-`FineTuner.toggle()` opens the front screen's panel from anywhere else (a debug menu, a shake).
+`FineTuner.toggle()` opens the front screen's panel from anywhere else (a debug menu, a shake), or the ambient panel where that screen has none.
 
 Attach `.fineTune` to the screen's root view, once per screen. The last panel declared among the screens on show is the one that opens.
 
@@ -196,6 +196,18 @@ Check on each page:
 - Every row moves something visible in the preview above. Change each one once.
 - Nothing important in the app is hidden while the panel is open. The preview is the whole screen, scaled.
 - The designed values are the defaults: a fresh launch looks like the design.
+
+## 9. Dials that belong to the whole app
+
+A screen's panel is the default. Reach for the ambient panel only when the value has no one screen: a theme the whole app reads, a component that appears on many screens, a switch for how the app behaves. The README's "A panel for the whole app" has the API; these are the rules.
+
+- **Set it once, where the app starts**, not in a screen: `FineTuner.setAmbientPanel("Title") { ... }`, then `FineTuner.attach(to: scene)` for each window scene. Without `attach` the panel has no scene to open in and the gesture no window to listen on.
+- **Bind to state the app owns.** No view declares this panel, so a view's `@State` is out of reach. Use an `@Observable` model through `Bindable(model)`, or `Binding(get:set:)` over a store.
+- **Give every page an `id`** when the pages depend on what is on screen, and call `FineTuner.refresh()` when that changes. The open tab then stays with its page while the others come and go.
+- **Leave screens their own panels.** A screen with `.fineTune` still opens its own panel, with the ambient pages after its pages. Do not move a screen's dials into the ambient panel to save a modifier.
+- **No toolbar item.** `FineTuneButton` belongs to a screen's panel. The ambient panel opens with the three-finger tap, or `FineTuner.toggle()` from a debug menu.
+- **Shape and word it like any panel**: steps 3 to 5 apply unchanged.
+- **Verify by touch.** `-FineTune.open YES` opens only a panel a screen declares. Open the ambient panel with a three-finger tap in a UI test, or call `FineTuner.present()` once at launch while checking, and look at every page.
 
 ## Do not
 

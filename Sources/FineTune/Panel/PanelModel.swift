@@ -32,6 +32,10 @@ final class PanelModel: ObservableObject {
     /// These are read between updates, where a binding answers with the
     /// truth.
     @Published private(set) var values: [String: Double] = [:]
+    /// What to say when the panel has no pages: an ambient panel with
+    /// nothing on screen to tune.
+    @Published var emptyTitle = "Nothing to tune here"
+    @Published var emptyMessage = "Dials appear when something that declares them is on screen."
 
     init() {}
 
@@ -53,16 +57,23 @@ final class PanelModel: ObservableObject {
 
     /// Shows a description. A different panel restores its own tab.
     func show(_ spec: PanelSpec, initialPage: Int? = nil) {
+        var selected = selectedPage
         if spec.title != panel.title {
             remember()
             let remembered = memory[spec.title]
-            selectedPage = initialPage ?? remembered?.page ?? 0
+            selected = initialPage ?? remembered?.page ?? 0
             collapsed = remembered?.collapsed ?? []
+        } else if let open = page?.id, let index = spec.pages.firstIndex(where: { $0.id == open }) {
+            // The same panel with its pages changed (an ambient panel,
+            // as things come on screen and leave it): the open tab is
+            // the page it was, wherever that page now stands.
+            selected = index
+        }
+        if !spec.pages.indices.contains(selected) {
+            selected = max(0, min(selected, spec.pages.count - 1))
         }
         panel = spec
-        if !spec.pages.indices.contains(selectedPage) {
-            selectedPage = max(0, min(selectedPage, spec.pages.count - 1))
-        }
+        if selected != selectedPage { selectedPage = selected }
         readValues()
         revision &+= 1
     }
