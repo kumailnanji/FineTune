@@ -244,6 +244,7 @@ final class TuneStage: NSObject, UIGestureRecognizerDelegate {
             window.layer.cornerRadius = entry.cornerRadius
             window.layer.cornerCurve = entry.cornerCurve
             window.layer.masksToBounds = entry.masksToBounds
+            refreshSafeArea(of: window)
         }
         tracked = []
         overlay.isHidden = true
@@ -253,6 +254,18 @@ final class TuneStage: NSObject, UIGestureRecognizerDelegate {
         host.removeFromParent()
         overlay.rootViewController = nil
         ground.rootViewController = nil
+    }
+
+    /// UIKit zeroes the root view's bottom inset while a window is lifted
+    /// and only passes the real one down again when the bounds change.
+    private func refreshSafeArea(of window: UIWindow) {
+        let bounds = window.bounds
+        guard bounds.height > 1 else { return }
+        UIView.performWithoutAnimation {
+            window.bounds = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.height - 1)
+            window.bounds = bounds
+            window.layoutIfNeeded()
+        }
     }
 
     /// The settings changed: colours, and the ring.
