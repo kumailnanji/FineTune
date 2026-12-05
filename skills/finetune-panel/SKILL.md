@@ -13,7 +13,7 @@ Read `README.md` in the FineTune repo for the full API. This file is the procedu
 
 Look for `import FineTune` or a `FineTune` package reference in the project. If it is missing, add it:
 
-- Xcode project: add the package `https://github.com/kumailnanji/FineTune.git` (Up to Next Major Version from `0.1.2`) to the app target. With XcodeGen, add it under `packages:` and as a target dependency, then regenerate.
+- Xcode project: add the package `https://github.com/kumailnanji/FineTune.git` (Up to Next Major Version from `0.2.0`) to the app target. With XcodeGen, add it under `packages:` and as a target dependency, then regenerate.
 - While developing FineTune itself, point at the local checkout instead (`path: ../FineTune`). Xcode loads a local package in one open project at a time: while FineTune's own example project is open, another project that points at the same folder reports "Missing package product 'FineTune'". Close one of them, or give the other project its own copy of the package.
 
 iOS 18 or later.
@@ -24,7 +24,8 @@ A control needs a binding the screen reads. For each thing to tune:
 
 - It is already `@State`, `@AppStorage`, or a property of an `@Observable` settings object: bind to it.
 - It is a literal in the view (`.padding(16)`, `cornerRadius: 20`): lift it into state first, keeping the literal as the default. For more than three or four values, make one `@Observable` settings class for the screen with a `reset()` and the designed values as constants.
-- Named variants (a layout, a style): make it a `String`-backed `CaseIterable` enum with a `title`.
+- Named options (a layout, a style): make it a `String`-backed `CaseIterable` enum with a `title`.
+- Several dials that make up a named look, to step between, save and send: those are variants. Build the panel first, then read the `finetune-variants` skill.
 
 Do not tune something the screen does not visibly respond to.
 
@@ -51,10 +52,10 @@ If no preset fits, do not improvise one in the screen. Use the `finetune-extend`
 
 - Up to about five rows: no pages, no sections. Just the controls.
 - More: split into `TunePage` tabs by what the eye is on, not by control type ("Text", "Groups", "Motion", not "Sliders", "Toggles"). Five rows is one screenful at the default height; a page may scroll a little, but a page of more than about eight rows wants splitting.
-- At most five pages. Give every page a one-word title and a `systemImage`: when the titles do not all fit, the strip keeps every tab in reach by collapsing the others to their symbols.
+- At most five pages. Give every page a one-word title and a `systemImage`: when the titles do not all fit, the strip keeps every tab in reach by collapsing the others to their symbols. In a panel with variants the Variants tab is one of the five.
 - `TuneSection` only inside a page that has two clear subjects. Sections collapse when their title is tapped.
 - Put the controls that change the most on the first page, in the order someone would reach for them.
-- End the first page with a "Reset to the design" `TuneAction` when there is a reset.
+- End the first page with a "Reset to the design" `TuneAction` when there is a reset. A panel with variants needs none: each of its tabs gets its own reset.
 - While a panel's own look is still being chosen, add `TunePage.panelAppearance()` as the last page.
 
 ## 5. Write the labels
@@ -186,7 +187,7 @@ xcrun simctl launch <udid> <bundle id> -FineTune.open YES -FineTune.tab 0
 xcrun simctl io <udid> screenshot tab0.png
 ```
 
-`-FineTune.open YES` opens the first panel that comes on screen; `-FineTune.tab <n>` picks the page, counted from zero. If the screen is not the first one, navigate there first; the panel opens when the screen appears.
+`-FineTune.open YES` opens the first panel that comes on screen; `-FineTune.tab <n>` picks the page, counted from zero (in a panel with variants, zero is the Variants tab). If the screen is not the first one, navigate there first; the panel opens when the screen appears.
 
 Look at the screen once with the panel closed: the navigation bar shows the dial, at the same size as the bar's other items, and not a slider symbol.
 

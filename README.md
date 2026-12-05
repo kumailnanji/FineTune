@@ -35,8 +35,8 @@ Tap the screen with three fingers and the panel opens. Tap again, tap the empty 
 
 Swift Package Manager, iOS 18 or later.
 
-- In Xcode: File, Add Package Dependencies, `https://github.com/kumailnanji/FineTune.git`, Up to Next Major Version from `0.1.2`.
-- In a `Package.swift`: `.package(url: "https://github.com/kumailnanji/FineTune.git", from: "0.1.2")`.
+- In Xcode: File, Add Package Dependencies, `https://github.com/kumailnanji/FineTune.git`, Up to Next Major Version from `0.2.0`.
+- In a `Package.swift`: `.package(url: "https://github.com/kumailnanji/FineTune.git", from: "0.2.0")`.
 - With XcodeGen: add it under `packages:` and as a dependency of the app target.
 
 ## A panel is a list of presets
@@ -100,6 +100,47 @@ Long panels are split into pages, shown as tabs across the top, and optionally i
 ```
 
 Give each page a symbol. When the titles do not all fit, the strip keeps every tab in reach by showing the open tab's title and the others as symbols. It scrolls only if that does not fit either, or if a page has no symbol. The open tab is remembered per panel.
+
+## Variants
+
+A screen often has more than one design worth keeping: a compact card and a roomy one, a quiet look and a loud one. A variant is a named setting of every dial in the panel. Declare one beside the pages and the panel gains a Variants tab in front of the others.
+
+![The Variants tab as pictures, a tab with moved dials and its reset, the dials listed as Custom and ready to save, and the Variants tab as a list with what was made saved](Design/Screens/variants.png)
+
+```swift
+.fineTune("Card", isPresented: $showsPanel) {
+    TuneVariant("Compact") { settings.style = .compact }
+    TuneVariant("Roomy") { settings.style = .roomy }
+
+    TunePage("Shape", systemImage: "square") { ... }
+    TunePage("Sample", systemImage: "photo") {
+        TuneChoice("Photo", selection: $photo) { $0.title }
+            .outsideVariants()
+    }
+}
+```
+
+- **Pick one and the dials move to it.** Each variant is a small picture of the screen, lettered A, B, C in the order written. A button at the foot of the tab swaps the pictures for a list of names, and the choice is remembered.
+- **Move a dial and the panel keeps what you made.** The dials now match no variant, so the tab lists them as Custom, in a dashed outline, wearing the letter it would get. Save turns it into a variant of its own, kept on the device. Until then the moved row carries a dot, its tab counts its moved dials, and so does the dial in the toolbar.
+- **Put things back.** A double tap on a moved row's name returns that dial to the variant you started from. A tab with moved dials ends in a Reset section for that tab; with dials moved on more than one tab it also offers "Reset all tabs", which asks to be tapped twice. In a panel with variants a slider's designed value is the variant's: the mark on its track and its own double tap follow the variant too.
+- **Copy and paste.** Copy puts a variant on the clipboard as text: a heading, a line a person can read, and the values. Paste takes that text back, from anywhere inside a longer message, in the same panel on any device. What is pasted is saved as a variant with the next letter.
+- **Hold a saved variant** to rename it, replace it with the dials as they are, or delete it. Variants written in code keep their names and stay.
+
+### Writing a variant
+
+The first variant is the design. A variant's closure sets the screen's state and does nothing else: FineTune runs each one to read what it sets, with nothing drawn, and puts the dials back. It does that once for each build of the app, so a closure sets the same values every time it runs. It should set every dial in the panel, or the same variant looks different depending on what was picked before it. The dependable way is one value that holds every tuned property, and one whole value per variant, as above.
+
+A dial that changes what is being looked at and not how it is designed (which sample photo, how long the sample text is) takes `.outsideVariants()`. No variant saves it, changes it or counts it as moved. The pages of [a panel for the whole app](#a-panel-for-the-whole-app), which follow a screen's own pages, are outside that screen's variants in the same way.
+
+A variant knows a dial by its page, its section and its label, so no two dials should share all three. Renaming a dial or moving it to another section drops its value from variants saved or copied before: a saved variant then has that dial as the first variant sets it, as it does a dial added to the panel later, and pasting an older copy still works and says how many values it could not place. What is saved is kept under the panel's title: give each panel with variants a title of its own.
+
+### Pictures
+
+A variant's picture is a snapshot of the app's own window, taken on the device the first time the Variants tab shows it, and kept there. While they are taken the panel holds a still of the app in place and steps through the variants behind it: a dozen take two or three seconds, once. A picture belongs to a variant's exact values, so changing what a variant sets in code takes that one again, and a pasted variant gets its picture from the device that receives it. A dial kept outside variants does not remake pictures. "Take the pictures again" is in the menu a held variant opens.
+
+To have the pictures there on a first launch, copy the `.heic` files from the folders under `Library/Application Support/FineTune/Variants/` in the app's data container into a folder named `FineTuneVariants` in the app's bundle.
+
+Variants are for several dials that go together and deserve a name, and for keeping or sending where a session of tuning got to. One dial with named options is a `TuneChoice`, and a panel of a few independent rows needs no variants.
 
 ## A panel for the whole app
 
@@ -251,17 +292,18 @@ xcrun simctl launch <udid> <bundle id> -FineTune.open YES -FineTune.tab 2
 xcrun simctl io <udid> screenshot groups.png
 ```
 
-`-FineTune.open YES` opens the first panel a screen declares as it comes on screen. `-FineTune.tab <n>` picks the page, counted from zero. The ambient panel opens with the gesture or `FineTuner.present()`.
+`-FineTune.open YES` opens the first panel a screen declares as it comes on screen. `-FineTune.tab <n>` picks the page, counted from zero; in a panel with variants, zero is the Variants tab. `-FineTune.variantsView list` shows the variants as names and `pictures` as pictures. The ambient panel opens with the gesture or `FineTuner.present()`.
 
-Rows, tabs and the header's button carry accessibility identifiers for UI tests: `FineTune.row.<label>`, `FineTune.tab.<title>`, `FineTune.expand`, and `FineTune.empty` for the words an empty panel shows. A row's accessibility value is its current value, and the button's is `Lifted` or `Full screen`. The button is there exactly while a panel is open.
+Rows, tabs and the header's button carry accessibility identifiers for UI tests: `FineTune.row.<label>`, `FineTune.tab.<title>`, `FineTune.expand`, and `FineTune.empty` for the words an empty panel shows. A row's accessibility value is its current value, and the button's is `Lifted` or `Full screen`. The button is there exactly while a panel is open. On the Variants tab each variant is `FineTune.variant.<name>`, selected when it is the one in force, and the buttons at the foot are `FineTune.variants.save`, `.copy`, `.paste` and `.view`. A tab's reset is `FineTune.reset.page`, and the one for every tab `FineTune.reset.all`.
 
 ## Skills
 
-`skills/` holds three skills that teach a coding agent to use the kit:
+`skills/` holds four skills that teach a coding agent to use the kit:
 
 | Skill | Use it to |
 | --- | --- |
 | `finetune-panel` | Build a panel for a screen: find the state, choose a preset per value, shape the pages, word the labels, verify by screenshot |
+| `finetune-variants` | Give a panel variants: decide whether it wants them, declare them, keep the right dials outside, name them |
 | `finetune-migrate` | Turn an existing config sheet (a `Form` of pickers, toggles and steppers) into a panel |
 | `finetune-extend` | Add a preset, a look, or another option to FineTune itself |
 
@@ -285,7 +327,7 @@ This project uses FineTune (https://github.com/kumailnanji/FineTune) to tune scr
 - Asked for one more control: add a row to that screen's panel.
 - A screen with a panel has `FineTuneButton(isPresented:)` in its navigation bar.
 - Before writing or changing a panel, read and follow
-  https://raw.githubusercontent.com/kumailnanji/FineTune/0.1.2/skills/finetune-panel/SKILL.md
+  https://raw.githubusercontent.com/kumailnanji/FineTune/0.2.0/skills/finetune-panel/SKILL.md
 ```
 
 Use the tag of the version the project depends on, and change it when the dependency is updated. The skill on `main` can describe an API the project does not have yet.
@@ -298,6 +340,7 @@ Use the tag of the version the project depends on, and change it when the depend
 
 - **A page per preset.** The real control to try on a row of tiles, then every state it can be in, one under the other: resting, held, off the designed value, at an end, disabled, and each style and layout. The rows on these pages are the kit's own, so changing the colours, the row height or the slider style in the panel restyles the whole page.
 - **All together.** Every preset tuning the same tiles, grouped into three tabs: the reference for what a finished panel looks like.
+- **Variants.** The same tiles with three variants to step between, and one dial kept outside them.
 
 Every page has its own panel. Three fingers, or the button in the bar, opens it.
 
@@ -307,7 +350,7 @@ open Example/FineTuneExample.xcodeproj
 # Start on a page, scrolled to a state, to look at it without a touch
 xcrun simctl launch <udid> com.kumailnanji.FineTuneExample -example.screen slider -example.anchor "Glass fill"
 
-# Unit tests (geometry, panel description, formatting, settings, the ambient panel)
+# Unit tests (geometry, panel description, formatting, settings, the ambient panel, variants)
 xcodebuild -scheme FineTune -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
 
 # Real touches against the example
@@ -345,8 +388,8 @@ Sources/FineTune/
   FineTune.swift            the .fineTune modifier and FineTuner
   FineTuneButton.swift      the toolbar button
   Resources/                the dial the button draws
-  Spec/                     presets, pages and sections: the panel as data
-  Panel/                    the panel's views: header, tabs, rows; rows drawn in place for the example
+  Spec/                     presets, pages, sections and variants: the panel as data
+  Panel/                    the panel's views: header, tabs, rows, the Variants tab; rows drawn in place for the example
   Presentation/             the lift: geometry, windows, the opening gesture
   Settings/                 design options and the tokens resolved from them
 Tests/FineTuneTests/        unit tests

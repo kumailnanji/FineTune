@@ -38,6 +38,7 @@ Goes:
 | `Slider(value: $x, in: 0...1)` with a `Text` beside it | `TuneSlider("Opacity", value: $x, in: 0...1, default: ..., unit: .percent)` |
 | `ColorPicker` | `TuneColor("Tint", selection: $x, palette: [...])` with the few colours worth trying |
 | `Button("Reset to the design") { settings.reset() }` | `TuneAction("Reset to the design", systemImage: "arrow.counterclockwise") { settings.reset() }` |
+| A `Picker` or a row of buttons that applies a saved look or preset (several values at once) | A `TuneVariant` per look, and no reset action: see the `finetune-variants` skill |
 | `Button` that presents something | `TuneAction`. The thing it presents shows in the preview. |
 | `LabeledContent("Fields", value: "8")` | `TuneReadout("Fields", value: "8")` |
 | `Text` explaining a row | `TuneNote`, or a better label |
