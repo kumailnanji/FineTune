@@ -23,6 +23,7 @@ public struct TuneNode: TuneContent {
         case page(id: String?, title: String, symbol: String?, children: [TuneNode])
         case section(title: String?, footer: String?, children: [TuneNode])
         case control(ControlSpec)
+        case variant(VariantSpec)
     }
 
     let storage: Storage
@@ -119,6 +120,56 @@ public struct TuneSection: TuneContent {
     }
 }
 
+extension TuneNode {
+    /// The node as it stands in a panel that is not its own (the pages
+    /// of the app's panel after a screen's): its dials out of that
+    /// panel's variants, and no variants of its own.
+    var outsideVariants: TuneNode? {
+        switch storage {
+        case .variant:
+            return nil
+        case var .control(control):
+            control.inVariants = false
+            return TuneNode(storage: .control(control))
+        case let .section(title, footer, children):
+            return TuneNode(storage: .section(title: title, footer: footer,
+                                              children: children.compactMap(\.outsideVariants)))
+        case let .page(id, title, symbol, children):
+            return TuneNode(storage: .page(id: id, title: title, symbol: symbol,
+                                           children: children.compactMap(\.outsideVariants)))
+        }
+    }
+}
+
+// MARK: - Variants
+
+/// A named setting of every dial in the panel, written in code: a
+/// direction worth keeping, to step between and compare.
+///
+///     TuneVariant("Compact") { style = .compact }
+///     TuneVariant("Roomy") { style = .roomy }
+///
+/// Written beside the pages. The first one is the design. A panel with
+/// at least one gets a Variants tab, where these stand first and the
+/// ones saved while tuning follow.
+public struct TuneVariant: TuneContent {
+    let spec: VariantSpec
+
+    /// - Parameters:
+    ///   - name: One or two plain words. Never a value or a verdict.
+    ///   - apply: Sets every dial the variant is about.
+    public init(_ name: String, apply: @escaping @MainActor () -> Void) {
+        spec = VariantSpec(name: name, apply: apply)
+    }
+
+    public var _tuneNodes: [TuneNode] { [TuneNode(storage: .variant(spec))] }
+}
+
+struct VariantSpec {
+    var name: String
+    var apply: @MainActor () -> Void
+}
+
 // MARK: - The resolved panel
 
 /// A panel as the views read it: pages of sections of controls, with
@@ -126,6 +177,8 @@ public struct TuneSection: TuneContent {
 struct PanelSpec {
     var title: String
     var pages: [PageSpec]
+    /// The variants written in code, in the order written.
+    var variants: [VariantSpec] = []
 
     static let empty = PanelSpec(title: "", pages: [])
 }
@@ -137,6 +190,12 @@ struct PageSpec: Identifiable {
     var title: String
     var symbol: String?
     var sections: [SectionSpec]
+    /// The page that lists the variants: it has no sections.
+    var isVariants = false
+}
+
+extension PageSpec {
+    static let variantsID = "variants"
 }
 
 struct SectionSpec: Identifiable {
@@ -156,6 +215,7 @@ extension PanelSpec {
     init(title: String, nodes: [TuneNode]) {
         var pages: [PageSpec] = []
         var loose: [TuneNode] = []
+        var variants: [VariantSpec] = []
 
         func flushLoose() {
             guard !loose.isEmpty else { return }
@@ -174,12 +234,21 @@ extension PanelSpec {
                                        index: pages.count))
             case .section, .control:
                 loose.append(node)
+            case let .variant(variant):
+                if !variants.contains(where: { $0.name == variant.name }) { variants.append(variant) }
             }
         }
         flushLoose()
 
+        // Variants come first: the tab you land on.
+        if !variants.isEmpty, !pages.isEmpty {
+            pages.insert(PageSpec(id: PageSpec.variantsID, key: "variants", title: "Variants",
+                                  symbol: "square.stack", sections: [], isVariants: true), at: 0)
+        }
+
         self.title = title
         self.pages = pages
+        self.variants = pages.isEmpty ? [] : variants
     }
 
     private static func page(key: String?, title: String, symbol: String?, children: [TuneNode],
@@ -193,7 +262,8 @@ extension PanelSpec {
 
         func flushLoose() {
             guard !loose.isEmpty else { return }
-            sections.append(section(title: nil, footer: nil, controls: loose, pageID: pageID, index: sections.count))
+            sections.append(section(title: nil, footer: nil, controls: loose, pageID: pageID, pageTitle: title,
+                                    index: sections.count))
             loose = []
         }
 
@@ -205,9 +275,11 @@ extension PanelSpec {
                 case let .section(sectionTitle, footer, children):
                     flushLoose()
                     sections.append(section(title: sectionTitle, footer: footer, controls: controls(in: children),
-                                            pageID: pageID, index: sections.count))
+                                            pageID: pageID, pageTitle: title, index: sections.count))
                 case let .control(control):
                     loose.append(control)
+                case .variant:
+                    break
                 }
             }
         }
@@ -222,16 +294,20 @@ extension PanelSpec {
             switch node.storage {
             case let .control(control): [control]
             case let .section(_, _, children), let .page(_, _, _, children): controls(in: children)
+            case .variant: []
             }
         }
     }
 
     private static func section(title: String?, footer: String?, controls: [ControlSpec],
-                                pageID: String, index: Int) -> SectionSpec {
+                                pageID: String, pageTitle: String, index: Int) -> SectionSpec {
         let sectionID = "\(pageID).s\(index)"
         let identified = controls.enumerated().map { offset, control -> ControlSpec in
             var control = control
             control.id = "\(sectionID).c\(offset).\(control.label)"
+            // What a variant knows the dial by: readable, and the same
+            // wherever the dial stands in its section.
+            control.key = [pageTitle, title, control.label].compactMap { $0 }.joined(separator: "/")
             return control
         }
         return SectionSpec(id: sectionID, title: title, footer: footer, controls: identified)

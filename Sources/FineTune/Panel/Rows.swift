@@ -21,6 +21,24 @@ import UIKit
 struct ControlRow: View {
     let control: ControlSpec
     @EnvironmentObject private var model: PanelModel
+    @Environment(\.tuneStyle) private var style
+
+    private var labelReset: LabelReset? {
+        let variants = model.variants
+        let control = control
+        guard variants.changed.contains(control.id) else { return nil }
+        return LabelReset { variants.reset(control) }
+    }
+
+    /// In a panel with variants a slider's designed value is the one
+    /// the variant you started on gives it: the mark on the track and
+    /// the double tap follow the variant, as the reset does.
+    private func designed(_ spec: SliderSpec) -> SliderSpec {
+        guard case let .number(value)? = model.variants.reference(for: control) else { return spec }
+        var spec = spec
+        spec.defaultValue = value
+        return spec
+    }
 
     var body: some View {
         // Rows draw the value the model read, and write through their
@@ -29,7 +47,7 @@ struct ControlRow: View {
         Group {
             switch control.kind {
             case let .slider(spec):
-                SliderRow(label: control.label, spec: spec, current: current ?? spec.range.lowerBound)
+                SliderRow(label: control.label, spec: designed(spec), current: current ?? spec.range.lowerBound)
             case let .stepper(spec):
                 StepperRow(label: control.label, spec: spec, current: current ?? spec.range.lowerBound)
             case let .toggle(isOn):
@@ -44,6 +62,23 @@ struct ControlRow: View {
                 NoteRow(text: control.label)
             }
         }
+        // A dial that has moved can be put back by a double tap on its
+        // label. Only then: a label that waits for a second tap makes a
+        // single tap on it a moment late, and an untouched row has no
+        // reason to pay that.
+        .environment(\.tuneLabelReset, labelReset)
+        .overlay(alignment: .leading) {
+            // Moved since the variant you started on, and not saved.
+            if model.variants.changed.contains(control.id) {
+                Circle()
+                    .fill(style.unsaved)
+                    .frame(width: 6, height: 6)
+                    .padding(.leading, 5)
+                    .transition(.scale(scale: 0.3).combined(with: .opacity))
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: model.variants.changed.contains(control.id))
         .opacity(control.isEnabled ? 1 : 0.36)
         .allowsHitTesting(control.isEnabled)
         .accessibilityIdentifier("FineTune.row.\(control.label)")
@@ -82,9 +117,27 @@ private struct RowButtonStyle: ButtonStyle {
 
 private struct RowLabel: View {
     let text: String
+    /// False inside a control the system draws (a menu's label), where
+    /// nothing can listen for taps and anything that tries gets in the
+    /// way of the control's own.
+    var listens = true
     @Environment(\.tuneStyle) private var style
+    @Environment(\.tuneLabelReset) private var reset
 
     var body: some View {
+        if listens, let reset {
+            // A double tap on the name puts the dial back. The name
+            // only, with a little room around it: the rest of the row
+            // answers a single tap at once, as before.
+            name
+                .contentShape(Rectangle().inset(by: -10))
+                .gesture(TapGesture(count: 2).onEnded { reset.run() })
+        } else {
+            name
+        }
+    }
+
+    private var name: some View {
         Text(text)
             .font(style.labelFont)
             .foregroundStyle(style.primary)
@@ -581,6 +634,7 @@ private struct ChoiceRow: View {
     let current: Int
 
     @Environment(\.tuneStyle) private var style
+    @Environment(\.tuneLabelReset) private var reset
     @EnvironmentObject private var model: PanelModel
     @State private var scrubStart = 0
 
@@ -747,7 +801,7 @@ private struct ChoiceRow: View {
             }
         } label: {
             HStack(spacing: 8) {
-                RowLabel(text: label)
+                RowLabel(text: label, listens: false)
                 Spacer(minLength: 8)
                 Text(title)
                     .font(style.choiceFont)
@@ -762,46 +816,99 @@ private struct ChoiceRow: View {
             .modifier(RowSurface())
         }
         .buttonStyle(PressScaleStyle(scale: 0.985, dim: 0.8))
+        .overlay(alignment: .leading) {
+            // A menu's label belongs to the system: a tap on it opens
+            // the menu and nothing inside it can listen. So while the
+            // dial can be put back, its name is covered by something of
+            // the name's own size that listens for the double tap.
+            if let reset {
+                Text(label)
+                    .font(style.labelFont)
+                    .lineLimit(1)
+                    .foregroundStyle(.clear)
+                    .padding(.leading, style.rowInset)
+                    .padding(.trailing, 10)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) { reset.run() }
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
-    // Coloured dots.
+    // Coloured dots. More of them than the row has room for scroll
+    // sideways inside the row: a row never asks for more width than the
+    // panel has, or the whole panel would be laid out wider than the
+    // screen.
     private var swatches: some View {
-        HStack(spacing: 8) {
-            RowLabel(text: label)
-                .padding(.leading, style.rowInset)
-            Spacer(minLength: 8)
-            HStack(spacing: 0) {
-                ForEach(spec.titles.indices, id: \.self) { option in
-                    let isSelected = option == index
-                    Button {
-                        select(option)
-                    } label: {
-                        Circle()
-                            .fill(spec.swatches?[option] ?? .clear)
-                            .frame(width: 24, height: 24)
-                            .overlay {
-                                Circle().strokeBorder(style.primary.opacity(0.14), lineWidth: 1)
-                            }
-                            .padding(4)
-                            .overlay {
-                                Circle()
-                                    .strokeBorder(style.accent, lineWidth: 2)
-                                    .opacity(isSelected ? 1 : 0)
-                                    .scaleEffect(isSelected ? 1 : 0.8)
-                            }
-                            .frame(width: 42, height: style.controlHeight)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressScaleStyle(scale: 0.9, dim: 0.85))
-                }
-            }
-            .fixedSize()
-            .layoutPriority(2)
-            .padding(.trailing, style.controlInset)
-            .animation(.snappy(duration: 0.2), value: index)
+        ViewThatFits(in: .horizontal) {
+            swatchRow(scrolls: false)
+            swatchRow(scrolls: true)
         }
         .modifier(RowSurface())
         .onTapGesture(perform: advance)
+    }
+
+    private func swatchRow(scrolls: Bool) -> some View {
+        HStack(spacing: 8) {
+            RowLabel(text: label)
+                .padding(.leading, style.rowInset)
+                .fixedSize(horizontal: scrolls, vertical: false)
+            if scrolls {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal) {
+                        dots.padding(.trailing, style.controlInset)
+                    }
+                    .scrollIndicators(.hidden)
+                    .mask {
+                        // The dots fade out before they reach the label.
+                        LinearGradient(stops: [.init(color: .clear, location: 0),
+                                               .init(color: .black, location: 0.08)],
+                                       startPoint: .leading, endPoint: .trailing)
+                    }
+                    .onAppear { proxy.scrollTo(index, anchor: .center) }
+                    .onChange(of: index) { _, next in
+                        withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo(next, anchor: .center) }
+                    }
+                }
+            } else {
+                Spacer(minLength: 8)
+                dots
+                    .fixedSize()
+                    .layoutPriority(2)
+                    .padding(.trailing, style.controlInset)
+            }
+        }
+    }
+
+    private var dots: some View {
+        HStack(spacing: 0) {
+            ForEach(spec.titles.indices, id: \.self) { option in
+                let isSelected = option == index
+                Button {
+                    select(option)
+                } label: {
+                    Circle()
+                        .fill(spec.swatches?[option] ?? .clear)
+                        .frame(width: 24, height: 24)
+                        .overlay {
+                            Circle().strokeBorder(style.primary.opacity(0.14), lineWidth: 1)
+                        }
+                        .padding(4)
+                        .overlay {
+                            Circle()
+                                .strokeBorder(style.accent, lineWidth: 2)
+                                .opacity(isSelected ? 1 : 0)
+                                .scaleEffect(isSelected ? 1 : 0.8)
+                        }
+                        .frame(width: 42, height: style.controlHeight)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScaleStyle(scale: 0.9, dim: 0.85))
+                .id(option)
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: index)
     }
 }
 

@@ -298,20 +298,21 @@ extension TunePage {
             Binding(get: { settings[keyPath: keyPath] }, set: { settings[keyPath: keyPath] = $0 })
         }
 
+        // The panel's own look is not the screen's: no variant holds it.
         return TunePage(title, systemImage: "slider.horizontal.3") {
             TuneSection("Look") {
-                TuneChoice("Colours", selection: binding(\.look), style: .cycle) { $0.title }
-                TuneChoice("Rows", selection: binding(\.density), style: .cycle) { $0.title }
-                TuneChoice("Corners", selection: binding(\.corners), style: .cycle) { $0.title }
-                TuneChoice("Tabs", selection: binding(\.tabs), style: .cycle) { $0.title }
-                TuneChoice("Sliders", selection: binding(\.slider), style: .cycle) { $0.title }
-                TuneChoice("Around the app", selection: binding(\.previewFrame), style: .cycle) { $0.title }
+                TuneChoice("Colours", selection: binding(\.look), style: .cycle) { $0.title }.outsideVariants()
+                TuneChoice("Rows", selection: binding(\.density), style: .cycle) { $0.title }.outsideVariants()
+                TuneChoice("Corners", selection: binding(\.corners), style: .cycle) { $0.title }.outsideVariants()
+                TuneChoice("Tabs", selection: binding(\.tabs), style: .cycle) { $0.title }.outsideVariants()
+                TuneChoice("Sliders", selection: binding(\.slider), style: .cycle) { $0.title }.outsideVariants()
+                TuneChoice("Around the app", selection: binding(\.previewFrame), style: .cycle) { $0.title }.outsideVariants()
             }
             TuneSection("Behaviour") {
-                TuneChoice("The app", selection: binding(\.appSize), style: .cycle) { $0.title }
-                TuneChoice("Opens at", selection: binding(\.detent), style: .cycle) { $0.title }
-                TuneChoice("Opens with", selection: binding(\.openGesture), style: .cycle) { $0.title }
-                TuneToggle("Haptics", isOn: binding(\.haptics))
+                TuneChoice("The app", selection: binding(\.appSize), style: .cycle) { $0.title }.outsideVariants()
+                TuneChoice("Opens at", selection: binding(\.detent), style: .cycle) { $0.title }.outsideVariants()
+                TuneChoice("Opens with", selection: binding(\.openGesture), style: .cycle) { $0.title }.outsideVariants()
+                TuneToggle("Haptics", isOn: binding(\.haptics)).outsideVariants()
                 TuneAction("Reset the panel", systemImage: "arrow.counterclockwise") { settings.reset() }
             }
         }

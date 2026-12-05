@@ -31,6 +31,8 @@ struct TuneStyle {
     var accent: Color
     var onAccent: Color
     var destructive: Color
+    /// A dial moved and not yet saved in a variant.
+    var unsaved: Color
     /// The ground the lifted app sits on.
     var backdrop: UIColor
     /// The ring around the lifted app.
@@ -96,6 +98,7 @@ struct TuneStyle {
             accent = Color(white: 0.95)
             onAccent = Color(white: 0.10)
             destructive = Color(red: 1.0, green: 0.42, blue: 0.38)
+            unsaved = Color(red: 0.04, green: 0.52, blue: 1.0)
             backdrop = .black
             ring = UIColor(white: 1, alpha: 0.16)
             backdropIsDark = true
@@ -113,6 +116,7 @@ struct TuneStyle {
             accent = Color(white: 0.12)
             onAccent = Color.white
             destructive = Color(red: 0.80, green: 0.18, blue: 0.14)
+            unsaved = Color(red: 0.0, green: 0.48, blue: 1.0)
             backdrop = UIColor(red: 0.878, green: 0.871, blue: 0.847, alpha: 1)
             ring = UIColor(white: 0, alpha: 0.14)
             backdropIsDark = false
@@ -145,4 +149,12 @@ extension EnvironmentValues {
     @Entry var tuneStyle = TuneStyle()
     /// Draws rows as they look under a finger. Only specimens set it.
     @Entry var tuneDrawnHeld = false
+    /// Puts the row's dial back, when it has somewhere to go back to: a
+    /// double tap on the row's label does it.
+    @Entry var tuneLabelReset: LabelReset? = nil
+}
+
+/// The way back for one row's dial, handed to the row's label.
+struct LabelReset {
+    let run: @MainActor () -> Void
 }

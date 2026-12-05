@@ -25,6 +25,7 @@ import SwiftUI
 /// `.labelStyle(.iconOnly)` for the dial alone.
 public struct FineTuneButton: View {
     @Binding private var isPresented: Bool
+    @ObservedObject private var variants = TuneCenter.shared.model.variants
 
     public init(isPresented: Binding<Bool>) {
         _isPresented = isPresented
@@ -37,7 +38,10 @@ public struct FineTuneButton: View {
             Label {
                 Text("Tune")
             } icon: {
-                TuneAssets.dial
+                // A dial has moved and is in no variant yet: the dial
+                // carries a dot where its top right tick was. One image
+                // or the other, because a toolbar keeps only the image.
+                variants.hasUnsaved ? TuneAssets.dialDot : TuneAssets.dial
             }
         }
     }
@@ -51,6 +55,9 @@ enum TuneAssets {
     /// seven ticks round it, drawn the way the system draws its own
     /// symbols. A template image, so it takes the colour of where it is.
     static var dial: Image { Image("Dial", bundle: bundle) }
+
+    /// The dial with a dot at its top right: something is unsaved.
+    static var dialDot: Image { Image("DialDot", bundle: bundle) }
 }
 
 @_spi(Showcase)

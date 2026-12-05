@@ -19,7 +19,7 @@ struct PanelView: View {
         let style = TuneStyle(settings)
         VStack(spacing: 0) {
             PanelHeader(model: model)
-            PanelPage(model: model)
+            PanelPage(model: model, variants: model.variants)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(style.panel)
@@ -54,7 +54,7 @@ private struct PanelHeader: View {
 
             HStack(spacing: 8) {
                 if model.panel.pages.count > 1 {
-                    TabStrip(model: model)
+                    TabStrip(model: model, variants: model.variants)
                 } else {
                     Text(model.panel.title)
                         .font(.system(size: 17, weight: .semibold))
@@ -94,6 +94,7 @@ private struct PanelHeader: View {
 
 private struct TabStrip: View {
     @ObservedObject var model: PanelModel
+    @ObservedObject var variants: VariantStore
     @Environment(\.tuneStyle) private var style
     @Namespace private var marker
 
@@ -110,17 +111,32 @@ private struct TabStrip: View {
             if pages.allSatisfy({ $0.symbol != nil }) {
                 row(collapsesOthers: true)
                     .padding(.leading, style.gutter)
+                if pages.contains(where: \.isVariants) {
+                    // One tab more than the row was drawn for (the
+                    // Variants tab): the same row, set closer, before
+                    // it scrolls.
+                    row(collapsesOthers: true, isTight: true)
+                        .padding(.leading, style.gutter)
+                }
             }
             scrolling
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func row(collapsesOthers: Bool) -> some View {
+    private func row(collapsesOthers: Bool, isTight: Bool = false) -> some View {
         HStack(spacing: style.tabs == .pills ? 2 : 6) {
             ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
-                tab(page, index: index, showsTitle: !collapsesOthers || index == model.selectedPage)
+                tab(page, index: index, showsTitle: !collapsesOthers || index == model.selectedPage,
+                    isTight: isTight)
                     .id(page.id)
+                if page.isVariants {
+                    // What is kept, then what is tuned.
+                    Rectangle()
+                        .fill(style.fill)
+                        .frame(width: 1, height: 16)
+                        .padding(.horizontal, style.tabs == .pills ? (isTight ? 1 : 3) : 0)
+                }
             }
         }
     }
@@ -154,7 +170,7 @@ private struct TabStrip: View {
         }
     }
 
-    private func tab(_ page: PageSpec, index: Int, showsTitle: Bool) -> some View {
+    private func tab(_ page: PageSpec, index: Int, showsTitle: Bool, isTight: Bool = false) -> some View {
         let isSelected = index == model.selectedPage
         return Button {
             guard !isSelected else { return }
@@ -164,21 +180,34 @@ private struct TabStrip: View {
             }
         } label: {
             HStack(spacing: 6) {
-                if let symbol = page.symbol {
+                if page.isVariants {
+                    // The letter of the variant in force: dashed while
+                    // the dials match none and wait to be saved.
+                    LetterMark(letter: variants.currentEntry?.letter ?? "A", isDashed: variants.isCustom)
+                        .frame(height: 18)
+                } else if let symbol = page.symbol {
                     Image(systemName: symbol)
                         .font(.system(size: 14, weight: .semibold))
                         .frame(height: 18)
+                        .overlay(alignment: .topTrailing) { movedCount(in: page).offset(x: 8, y: -7) }
+                        .animation(.spring(duration: 0.3, bounce: 0.4), value: variants.changedCount(in: page))
                 }
                 if showsTitle {
                     Text(page.title)
                         .font(style.tabFont)
                         .lineLimit(1)
                         .fixedSize()
+                        .overlay(alignment: .topTrailing) {
+                            // A tab with no symbol wears its count on
+                            // its title.
+                            if page.symbol == nil { movedCount(in: page).offset(x: 11, y: -7) }
+                        }
+                        .animation(.spring(duration: 0.3, bounce: 0.4), value: variants.changedCount(in: page))
                         .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .leading)))
                 }
             }
             .foregroundStyle(isSelected ? style.primary : style.secondary)
-            .padding(.horizontal, style.tabs == .pills ? 14 : 8)
+            .padding(.horizontal, style.tabs == .pills ? (isTight ? 10 : 14) : 8)
             .frame(minWidth: 44)
             .frame(height: 36)
             .background {
@@ -207,15 +236,42 @@ private struct TabStrip: View {
     }
 }
 
+private extension TabStrip {
+    /// How many of the tab's dials have moved and are not yet in a
+    /// variant.
+    @ViewBuilder func movedCount(in page: PageSpec) -> some View {
+        let count = variants.changedCount(in: page)
+        if count > 0 {
+            Text("\(count)")
+                .font(.system(size: 9.5, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 3.5)
+                .frame(minWidth: 14)
+                .frame(height: 14)
+                .background(style.unsaved, in: Capsule())
+                .fixedSize()
+                .transition(.scale(scale: 0.3).combined(with: .opacity))
+        }
+    }
+}
+
 // MARK: - The open tab
 
 private struct PanelPage: View {
+    /// Room under a page's last row, past what the home indicator takes.
+    private static let footRoom: CGFloat = 16
+
     @ObservedObject var model: PanelModel
+    @ObservedObject var variants: VariantStore
     @Environment(\.tuneStyle) private var style
 
     var body: some View {
         ZStack {
-            if let page = model.page {
+            if let page = model.page, page.isVariants {
+                VariantsPage(model: model, store: variants, floor: model.floor)
+                    .id(page.id)
+                    .transition(.opacity.combined(with: .scale(scale: 0.985, anchor: .top)))
+            } else if let page = model.page {
                 ScrollView {
                     VStack(spacing: style.sectionGap) {
                         ForEach(page.sections) { section in
@@ -224,13 +280,38 @@ private struct PanelPage: View {
                                 withAnimation(.snappy(duration: 0.26)) { model.toggle(section) }
                             }
                         }
+                        // Below everything, on a tab where a dial has
+                        // moved: the way back.
+                        if variants.changedCount(in: page) > 0 {
+                            ResetSection(page: page, store: variants)
+                                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+                        }
                     }
                     .padding(.horizontal, style.gutter)
                     .padding(.top, 4)
+                    .animation(.snappy(duration: 0.26), value: variants.changedCount(in: page) > 0)
                 }
-                .contentMargins(.bottom, model.bottomInset, for: .scrollContent)
+                // The last row stops clear of the home indicator, not
+                // just above the edge: 30 points left a button at the
+                // end of a page looking as if it sat on the bottom.
+                .contentMargins(.bottom, model.bottomInset + Self.footRoom, for: .scrollContent)
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
+                .overlay {
+                    // The reset is waiting for its second tap: a tap
+                    // anywhere else backs out of it.
+                    if variants.resetIsArmed {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .gesture(SpatialTapGesture(coordinateSpace: .global).onEnded { tap in
+                                if variants.confirmFrame.contains(tap.location) {
+                                    variants.resetAll()
+                                } else {
+                                    withAnimation(.spring(duration: 0.36, bounce: 0.24)) { variants.resetIsArmed = false }
+                                }
+                            })
+                    }
+                }
                 .id(page.id)
                 .transition(.opacity.combined(with: .scale(scale: 0.985, anchor: .top)))
             } else {
