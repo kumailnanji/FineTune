@@ -2,12 +2,12 @@
 //  FineTuneExampleApp.swift
 //  FineTuneExample
 //
-//  The kit, shown: a page per preset with every state it has, then a
-//  page that puts them all to work. Three fingers on any page open its
-//  panel.
+//  The kit, shown: a page per preset with every state it has, a page
+//  that puts them all to work, and a page whose panel has variants.
+//  Three fingers on any page open its panel.
 //
 //  `-example.screen <name>` starts on a page (`slider`, `choice`,
-//  `together`, ...), for tests and screenshots.
+//  `together`, `variants`, ...), for tests and screenshots.
 //
 
 import SwiftUI
@@ -32,6 +32,8 @@ struct FineTuneExampleApp: App {
                             ComponentScreen(component: component, demo: demo)
                         case .together:
                             TogetherScreen(demo: demo)
+                        case .variants:
+                            VariantsScreen(demo: demo)
                         }
                     }
             }

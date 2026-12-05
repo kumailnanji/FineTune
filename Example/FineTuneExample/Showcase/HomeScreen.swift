@@ -13,12 +13,14 @@ import SwiftUI
 enum Route: Hashable {
     case component(Component)
     case together
+    case variants
 
     /// `-example.screen slider` opens a page directly, for tests and
     /// screenshots.
     init?(argument: String) {
         switch argument {
         case "together": self = .together
+        case "variants": self = .variants
         default:
             guard let component = Component(rawValue: argument) else { return nil }
             self = .component(component)
@@ -90,7 +92,9 @@ struct HomeScreen: View {
                     .padding(.top, 32)
                 VStack(spacing: 0) {
                     Entry(route: .together, glyph: .together, title: "All together",
-                          line: "Every preset tuning one subject", isLast: true)
+                          line: "Every preset tuning one subject", isLast: false)
+                    Entry(route: .variants, glyph: .variants, title: "Variants",
+                          line: "Named settings to step between", isLast: true)
                 }
             }
             .padding(.horizontal, Page<EmptyView>.inset)
@@ -179,6 +183,7 @@ struct Glyph: View {
     enum Kind: Hashable {
         case component(Component)
         case together
+        case variants
     }
 
     static let size = CGSize(width: 56, height: 40)
@@ -252,6 +257,12 @@ struct Glyph: View {
                     bar(width: 34, height: 6, opacity: 0.42)
                     bar(width: 34, height: 6, opacity: 0.16)
                 }
+            case .variants:
+                HStack(spacing: 5) {
+                    picture(isOn: false)
+                    picture(isOn: true)
+                    picture(isOn: false)
+                }
             }
         }
         .frame(width: Self.size.width, height: Self.size.height)
@@ -275,6 +286,19 @@ struct Glyph: View {
         RoundedRectangle(cornerRadius: 4, style: .continuous)
             .fill(Palette.ink.opacity(isOn ? 1 : 0.13))
             .frame(width: 12, height: 18)
+    }
+
+    private func picture(isOn: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 3, style: .continuous)
+            .fill(Palette.ink.opacity(isOn ? 0.42 : 0.16))
+            .frame(width: 9, height: 17)
+            .overlay {
+                if isOn {
+                    RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                        .strokeBorder(Palette.ink, lineWidth: 1.5)
+                        .padding(-3)
+                }
+            }
     }
 
     private func bar(width: CGFloat, height: CGFloat = 3, opacity: Double = 0.34) -> some View {

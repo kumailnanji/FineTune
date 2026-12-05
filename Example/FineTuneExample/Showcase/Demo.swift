@@ -98,6 +98,40 @@ final class Demo {
         tint = .ink
     }
 
+    /// Three settings of every dial, to step between: what a panel's
+    /// variants are made of.
+    enum Look: String, CaseIterable {
+        case plain, soft, loud
+
+        var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    }
+
+    /// Sets every dial for a look. The letters stay as they are: they
+    /// are what is being looked at, not what is being designed.
+    func show(_ look: Look) {
+        let letters = sample
+        reset()
+        sample = letters
+        switch look {
+        case .plain:
+            break
+        case .soft:
+            radius = 44
+            tiles = 2
+            shadow = true
+            weight = .light
+            face = .rounded
+            tint = .blue
+        case .loud:
+            radius = 6
+            tiles = 3
+            outline = true
+            weight = .bold
+            face = .mono
+            tint = .orange
+        }
+    }
+
     func shuffle() {
         radius = Double(Int.random(in: 0...48))
         rotation = Double(Int.random(in: -30...30))

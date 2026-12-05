@@ -5,8 +5,9 @@
 //  Real touches against the real app: that opening the panel lifts the
 //  app rather than covering it, that the lifted app still takes taps,
 //  that the button in the panel's header gives the app the whole screen
-//  and lifts it again, and that each kind of row changes what it is
-//  bound to.
+//  and lifts it again, that each kind of row changes what it is bound
+//  to, and that a panel with variants picks, saves, renames, resets,
+//  copies and pastes them.
 //
 
 import XCTest
@@ -475,11 +476,11 @@ final class FineTuneExampleUITests: XCTestCase {
     func testTheHomeScreenNamesTheKitAndLeadsToEveryPage() {
         launch(screen: nil)
         XCTAssertTrue(app.staticTexts["home.version"].waitForExistence(timeout: 3))
-        XCTAssertEqual(app.staticTexts["home.version"].label, "Version 0.1.2")
+        XCTAssertEqual(app.staticTexts["home.version"].label, "Version 0.2.0")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'FineTune'")).firstMatch.exists)
 
         for name in ["Slider", "Stepper", "Toggle", "Choice", "Colour", "Action", "Readout", "Note",
-                     "All together"] {
+                     "All together", "Variants"] {
             XCTAssertTrue(app.buttons["home.\(name)"].exists, "no way in to \(name)")
         }
 
@@ -541,6 +542,265 @@ final class FineTuneExampleUITests: XCTestCase {
             XCTAssertNotEqual(radius.value as? String, before, "a \(style) slider should follow a drag")
             XCTAssertFalse(stageValue.contains("radius 24"), stageValue)
         }
+    }
+
+    // MARK: Variants
+
+    /// The example's Variants page with nothing saved. What a panel has
+    /// saved is read from user defaults under its title, and a launch
+    /// argument stands in front of that, so every launch starts clean.
+    /// As a list of names unless asked: pictures take a moment to make.
+    private func launchVariants(pictures: Bool = false) {
+        launch(["-FineTune.variants.Looks", "none", "-FineTune.variantsView", pictures ? "pictures" : "list"],
+               screen: "variants")
+    }
+
+    private func variant(_ name: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "FineTune.variant.\(name)").firstMatch
+    }
+
+    private var saveButton: XCUIElement { app.buttons["FineTune.variants.save"] }
+
+    /// The name of a row: where a double tap puts a moved dial back.
+    private func name(of row: XCUIElement) -> XCUICoordinate {
+        row.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: row.frame.height / 2))
+    }
+
+    /// Moves one dial off the first variant and saves what that made.
+    private func saveAVariant() {
+        app.buttons["FineTune.tab.Shape"].tap()
+        XCTAssertTrue(row("Outline").waitForExistence(timeout: 2))
+        row("Outline").tap()
+        app.buttons["FineTune.tab.Variants"].tap()
+        XCTAssertTrue(saveButton.waitForExistence(timeout: 2), "a moved dial should offer Save")
+        saveButton.tap()
+        XCTAssertTrue(variant("Plain 2").waitForExistence(timeout: 2), "saving should add a variant named after its source")
+    }
+
+    func testAPanelWithVariantsOpensOnThemAndPickingOneSetsTheApp() {
+        launchVariants()
+        openPanel()
+        for name in ["Plain", "Soft", "Loud"] {
+            XCTAssertTrue(variant(name).waitForExistence(timeout: 3), "no variant named \(name)")
+        }
+        XCTAssertTrue(variant("Plain").isSelected, "the dials are as the first variant sets them")
+        XCTAssertFalse(variant("Custom").exists)
+        XCTAssertFalse(saveButton.exists, "with nothing moved there is nothing to save")
+        XCTAssertTrue(stageValue.hasPrefix("1 tiles"), "reading the variants should leave the app as it was: \(stageValue)")
+
+        variant("Loud").tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertTrue(stageValue.hasPrefix("3 tiles") && stageValue.contains("outlined") && stageValue.contains("bold"),
+                      stageValue)
+        XCTAssertTrue(variant("Loud").isSelected)
+
+        variant("Soft").tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertTrue(stageValue.hasPrefix("2 tiles") && stageValue.contains("plain") && stageValue.contains("rounded"),
+                      stageValue)
+
+        // The dials on the other tabs are where the variant put them.
+        app.buttons["FineTune.tab.Shape"].tap()
+        XCTAssertTrue(row("Corner radius").waitForExistence(timeout: 2))
+        XCTAssertEqual(row("Corner radius").value as? String, "44\u{2009}pt")
+        XCTAssertEqual(row("Shadow").value as? String, "On")
+    }
+
+    func testAMovedDialIsListedAsCustomAndSaveTurnsItIntoAVariant() {
+        launchVariants()
+        openPanel()
+        app.buttons["FineTune.tab.Shape"].tap()
+        XCTAssertTrue(row("Outline").waitForExistence(timeout: 2))
+        row("Outline").tap()
+        app.buttons["FineTune.tab.Variants"].tap()
+        XCTAssertTrue(variant("Custom").waitForExistence(timeout: 2), "the dials match no variant: that is Custom")
+        XCTAssertTrue(variant("Custom").isSelected)
+
+        // Away and back: what was made is still there to return to.
+        variant("Soft").tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertTrue(stageValue.hasPrefix("2 tiles"), stageValue)
+        XCTAssertTrue(variant("Custom").exists, "Custom should wait while another variant is looked at")
+        variant("Custom").tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertTrue(stageValue.hasPrefix("1 tiles") && stageValue.contains("outlined"), stageValue)
+
+        saveButton.tap()
+        XCTAssertTrue(variant("Plain 2").waitForExistence(timeout: 2))
+        XCTAssertTrue(variant("Plain 2").isSelected)
+        XCTAssertFalse(variant("Custom").exists, "saved, it is Custom no longer")
+        XCTAssertFalse(saveButton.exists)
+    }
+
+    func testAMovedDialGoesBackToTheVariantByItsNameItsSliderOrTheTabsReset() {
+        launchVariants()
+        openPanel()
+        variant("Soft").tap()
+        app.buttons["FineTune.tab.Shape"].tap()
+        let shadow = row("Shadow")
+        let radius = row("Corner radius")
+        let reset = app.buttons["FineTune.reset.page"]
+        XCTAssertTrue(shadow.waitForExistence(timeout: 2))
+        XCTAssertEqual(shadow.value as? String, "On")
+        XCTAssertFalse(reset.exists, "nothing has moved: nothing to reset")
+
+        // A switch: a double tap on its name, and it is not switched
+        // twice on the way.
+        shadow.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
+        XCTAssertEqual(shadow.value as? String, "Off")
+        XCTAssertTrue(reset.waitForExistence(timeout: 2), "a moved dial should bring the tab its reset")
+        name(of: shadow).doubleTap()
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertEqual(shadow.value as? String, "On", "a double tap on the name returns to the variant's value")
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertFalse(reset.exists)
+
+        // A slider: its own double tap goes to the variant's value, not
+        // to the default it was declared with.
+        XCTAssertEqual(radius.value as? String, "44\u{2009}pt")
+        radius.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: radius.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)))
+        XCTAssertNotEqual(radius.value as? String, "44\u{2009}pt")
+        radius.doubleTap()
+        XCTAssertEqual(radius.value as? String, "44\u{2009}pt", "in a panel with variants the designed value is the variant's")
+
+        // The tab's reset.
+        radius.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: radius.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)))
+        row("Outline").tap()
+        XCTAssertTrue(reset.waitForExistence(timeout: 2))
+        reset.tap()
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertEqual(radius.value as? String, "44\u{2009}pt")
+        XCTAssertEqual(row("Outline").value as? String, "Off")
+        XCTAssertTrue(stageValue.hasPrefix("2 tiles") && stageValue.contains("radius 44"), stageValue)
+    }
+
+    func testResettingEveryTabAsksTwice() {
+        launchVariants()
+        openPanel()
+        app.buttons["FineTune.tab.Letters"].tap()
+        XCTAssertTrue(row("Typeface").waitForExistence(timeout: 2))
+        row("Typeface").tap()
+        app.buttons["FineTune.tab.Shape"].tap()
+        XCTAssertTrue(row("Outline").waitForExistence(timeout: 2))
+        row("Outline").tap()
+
+        let all = app.buttons["FineTune.reset.all"]
+        XCTAssertTrue(all.waitForExistence(timeout: 2), "with dials moved on two tabs there is a reset for all of them")
+        all.tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertEqual(row("Outline").value as? String, "On", "the first tap only asks")
+        XCTAssertEqual(all.label, "Confirm reset")
+        all.tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertEqual(row("Outline").value as? String, "Off")
+        app.buttons["FineTune.tab.Letters"].tap()
+        XCTAssertEqual(row("Typeface").value as? String, "Standard")
+    }
+
+    /// Renaming needs the keyboard, and so a key window that is not the
+    /// app's: the app has to be lifted exactly as it was afterwards.
+    func testASavedVariantIsRenamedInAnAlertAndTheAppStaysLifted() {
+        launchVariants()
+        openPanel()
+        let lifted = navigationBar.frame
+        saveAVariant()
+
+        variant("Plain 2").press(forDuration: 1.0)
+        XCTAssertTrue(app.buttons["Rename"].waitForExistence(timeout: 3), "holding a saved variant should offer Rename")
+        app.buttons["Rename"].tap()
+        let alert = app.alerts["Rename variant"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        let field = alert.textFields.firstMatch
+        XCTAssertEqual(field.value as? String, "Plain 2", "the field starts with the name it has")
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "Outlined")
+        alert.buttons["Rename"].tap()
+
+        XCTAssertTrue(variant("Outlined").waitForExistence(timeout: 3))
+        XCTAssertFalse(variant("Plain 2").exists)
+        Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertEqual(navigationBar.frame.width, lifted.width, accuracy: 0.5, "the app should be lifted as it was")
+        XCTAssertEqual(navigationBar.frame.minY, lifted.minY, accuracy: 0.5)
+
+        // The panel still answers, and so does the lifted app.
+        variant("Soft").tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertTrue(stageValue.hasPrefix("2 tiles"), stageValue)
+        XCTAssertEqual(navigationBar.frame.width, lifted.width, accuracy: 0.5)
+
+        // Cancel keeps the name.
+        variant("Outlined").press(forDuration: 1.0)
+        XCTAssertTrue(app.buttons["Rename"].waitForExistence(timeout: 3))
+        app.buttons["Rename"].tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        alert.textFields.firstMatch.typeText("zzz")
+        alert.buttons["Cancel"].tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertTrue(variant("Outlined").exists)
+    }
+
+    func testASavedVariantIsDeletedAndOneWrittenInCodeCannotBe() {
+        launchVariants()
+        openPanel()
+        saveAVariant()
+
+        // The menu's own Copy, not the button of that name at the foot.
+        let copyInMenu = app.buttons.matching(NSPredicate(format: "label == 'Copy' AND identifier != 'FineTune.variants.copy'"))
+            .firstMatch
+        variant("Soft").press(forDuration: 1.0)
+        XCTAssertTrue(copyInMenu.waitForExistence(timeout: 3), "holding a variant should open its menu")
+        XCTAssertFalse(app.buttons["Rename"].exists, "a variant written in code keeps its name")
+        XCTAssertFalse(app.buttons["Delete"].exists, "and cannot be deleted")
+        copyInMenu.tap()
+        Thread.sleep(forTimeInterval: 0.8)
+
+        variant("Plain 2").press(forDuration: 1.0)
+        XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 3))
+        app.buttons["Delete"].tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertFalse(variant("Plain 2").exists)
+        // The dials are still where the deleted variant had them, and
+        // now match nothing.
+        XCTAssertTrue(variant("Custom").exists)
+    }
+
+    func testAVariantIsCopiedAndPastedBack() {
+        launchVariants()
+        openPanel()
+        variant("Loud").tap()
+        Thread.sleep(forTimeInterval: 0.5)
+        app.buttons["FineTune.variants.copy"].tap()
+        let notice = app.staticTexts["FineTune.variants.notice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 2), "copying should say so")
+        XCTAssertTrue(notice.label.hasPrefix("Copied"), notice.label)
+
+        variant("Plain").tap()
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertTrue(stageValue.hasPrefix("1 tiles"), stageValue)
+        app.buttons["FineTune.variants.paste"].tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        // What was copied is a variant the panel has: it turns to it.
+        XCTAssertTrue(stageValue.hasPrefix("3 tiles"), "pasting should set the app: \(stageValue)")
+        XCTAssertTrue(variant("Loud").isSelected)
+        XCTAssertFalse(variant("Loud 2").exists, "and adds nothing")
+    }
+
+    /// As pictures. The first time, the panel takes them behind a still
+    /// of the app; a variant picked meanwhile is set once they are.
+    func testVariantsShownAsPicturesArePickedTheSameWay() {
+        launchVariants(pictures: true)
+        openPanel()
+        XCTAssertTrue(variant("Loud").waitForExistence(timeout: 3))
+        variant("Loud").tap()
+        let deadline = Date().addingTimeInterval(10)
+        while !stageValue.hasPrefix("3 tiles"), Date() < deadline { Thread.sleep(forTimeInterval: 0.3) }
+        XCTAssertTrue(stageValue.hasPrefix("3 tiles"), "the pick should land once the pictures are taken: \(stageValue)")
+
+        // Back to names, and it is the one in force.
+        app.buttons["FineTune.variants.view"].tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertTrue(variant("Loud").isSelected)
     }
 
     // MARK: Three fingers
