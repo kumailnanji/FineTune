@@ -37,12 +37,19 @@ final class PanelModel: ObservableObject {
     @Published var emptyTitle = "Nothing to tune here"
     @Published var emptyMessage = "Dials appear when something that declares them is on screen."
 
-    init() {}
+    /// The panel's variants: the ones written in code, the ones saved
+    /// while tuning, and which dials have moved since.
+    let variants = VariantStore()
+    /// Where the panel's visible foot is, live, for what is pinned to it.
+    let floor = PanelFloor()
+
+    init() { variants.model = self }
 
     /// A model already showing a description, for rows drawn outside a
     /// panel.
     init(showing spec: PanelSpec) {
         panel = spec
+        variants.model = self
         readValues()
     }
 
@@ -74,6 +81,7 @@ final class PanelModel: ObservableObject {
         }
         panel = spec
         if selected != selectedPage { selectedPage = selected }
+        variants.adopt(spec)
         readValues()
         revision &+= 1
     }
@@ -88,6 +96,7 @@ final class PanelModel: ObservableObject {
     /// action or a callback, never from a view's body.
     func touch() {
         readValues()
+        variants.refresh()
         revision &+= 1
     }
 
@@ -114,6 +123,16 @@ final class PanelModel: ObservableObject {
             collapsed.insert(section.id)
         }
     }
+}
+
+/// How much of the panel is below the screen's edge right now, plus the
+/// room the home indicator needs. `PanelModel.bottomInset` is held at
+/// its smallest while the panel is dragged, so rows stay reachable;
+/// this one follows the panel, so a row of buttons pinned to its foot
+/// stays on screen at every height.
+@MainActor
+final class PanelFloor: ObservableObject {
+    @Published var inset: CGFloat = 34
 }
 
 // MARK: - Haptics

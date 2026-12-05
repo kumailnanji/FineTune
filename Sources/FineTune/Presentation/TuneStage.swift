@@ -247,6 +247,15 @@ final class TuneStage: NSObject, UIGestureRecognizerDelegate {
             refreshSafeArea(of: window)
         }
         tracked = []
+        if let prompt {
+            // Closed from code with the alert still up: the alert goes
+            // too, and the app has key status back.
+            prompt.rootViewController?.dismiss(animated: false)
+            prompt.isHidden = true
+            prompt.rootViewController = nil
+            self.prompt = nil
+            promptReturnsKeyTo?.makeKey()
+        }
         overlay.isHidden = true
         ground.isHidden = true
         host.willMove(toParent: nil)
@@ -317,6 +326,99 @@ final class TuneStage: NSObject, UIGestureRecognizerDelegate {
         animate(to: top, velocity: 0, bounce: 0.2, duration: 0.52)
     }
 
+    // MARK: Pictures
+
+    /// The app's window that fills the screen.
+    private var appWindow: UIWindow? {
+        let windows = tracked.compactMap(\.window)
+        return windows.first { $0.bounds.size == geometry.screen } ?? windows.first
+    }
+
+    /// The app as it is drawn now, whole, whatever size it is shown at.
+    /// One pixel to a point is plenty for a picture a sixth the width
+    /// of the screen. `fresh` waits for what was just set to be drawn.
+    func pictureOfApp(scale: CGFloat = 1, fresh: Bool) -> UIImage? {
+        guard let window = appWindow, window.bounds.width > 0 else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: fresh)
+        }
+    }
+
+    private var cover: UIImageView?
+
+    /// Holds a still of the app exactly over it, so the app can be set
+    /// to one thing after another underneath without that showing.
+    func setFrozen(_ frozen: Bool) {
+        cover?.removeFromSuperview()
+        cover = nil
+        guard frozen, let window = appWindow, let view = overlay.rootViewController?.view,
+              let still = pictureOfApp(scale: scene.screen.scale, fresh: false) else { return }
+        let cover = UIImageView(image: still)
+        cover.frame = window.frame
+        cover.layer.cornerRadius = window.layer.cornerRadius * window.transform.a
+        cover.layer.cornerCurve = .continuous
+        cover.layer.masksToBounds = true
+        cover.isUserInteractionEnabled = false
+        view.insertSubview(cover, at: 0)
+        self.cover = cover
+    }
+
+    // MARK: Asking for a name
+
+    /// The window of the alert that asks for a name, while it is up,
+    /// and the window that was key before it.
+    private var prompt: UIWindow?
+    private weak var promptReturnsKeyTo: UIWindow?
+
+    /// Asks for a name in a system alert.
+    ///
+    /// The panel's window never takes key status, and a text field gets
+    /// the keyboard only in the key window. So the alert has a window of
+    /// its own, which is key for as long as the alert is up and hands
+    /// key status back to the app when it goes.
+    func askName(current: String, done: @escaping @MainActor (String?) -> Void) {
+        guard prompt == nil, !isDown, !isClosing else { return done(nil) }
+        let window = PromptWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        window.windowLevel = overlay.windowLevel + 1
+        window.backgroundColor = .clear
+        window.overrideUserInterfaceStyle = overlay.overrideUserInterfaceStyle
+        let controller = StageController()
+        controller.view.backgroundColor = .clear
+        window.rootViewController = controller
+        prompt = window
+        let appKey = scene.keyWindow
+        promptReturnsKeyTo = appKey
+        window.makeKeyAndVisible()
+
+        let alert = UIAlertController(title: "Rename variant", message: nil, preferredStyle: .alert)
+        alert.addTextField { field in
+            field.text = current
+            field.placeholder = "Name"
+            field.autocapitalizationType = .sentences
+            field.clearButtonMode = .whileEditing
+            field.returnKeyType = .done
+            field.accessibilityIdentifier = "FineTune.variantName"
+        }
+        let finish: (String?) -> Void = { [weak self] name in
+            window.isHidden = true
+            window.rootViewController = nil
+            self?.prompt = nil
+            appKey?.makeKey()
+            done(name)
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in finish(nil) })
+        let rename = UIAlertAction(title: "Rename", style: .default) { [weak alert] _ in
+            finish(alert?.textFields?.first?.text)
+        }
+        alert.addAction(rename)
+        alert.preferredAction = rename
+        controller.present(alert, animated: true)
+    }
+
     // MARK: Windows
 
     private func trackWindows() {
@@ -326,7 +428,7 @@ final class TuneStage: NSObject, UIGestureRecognizerDelegate {
     }
 
     private func isAppWindow(_ window: UIWindow) -> Bool {
-        guard window !== overlay, window !== ground, window.windowScene === scene else { return false }
+        guard !(window is StageWindow), window.windowScene === scene else { return false }
         // The keyboard and the text effects window stay where they are.
         let name = NSStringFromClass(type(of: window))
         return !(name.contains("Keyboard") || name.contains("TextEffects") || name.hasPrefix("_UI"))
@@ -421,6 +523,17 @@ final class TuneStage: NSObject, UIGestureRecognizerDelegate {
         inner.layer.cornerRadius = max(cornerRadius - g.edge - pixel, 18)
 
         host.view.frame = CGRect(x: 0, y: hostTop + pixel, width: inner.bounds.width, height: hostHeight)
+
+        // What is pinned to the panel's foot follows it: at once under a
+        // finger, and with the panel's own spring when it settles.
+        let floor = bottomInset(top: newTop)
+        if abs(model.floor.inset - floor) > 0.5 {
+            if UIView.inheritedAnimationDuration > 0 {
+                withAnimation(.spring(duration: 0.46, bounce: 0.14)) { model.floor.inset = floor }
+            } else {
+                model.floor.inset = floor
+            }
+        }
 
         let preview = g.preview(top: newTop)
         for entry in tracked {
@@ -567,6 +680,10 @@ final class PassthroughWindow: UIWindow, StageWindow {
         return passthrough.contains { $0 === view } ? nil : view
     }
 }
+
+/// The window of an alert that needs the keyboard: the one stage window
+/// that does take key status, and only while its alert is up.
+private final class PromptWindow: UIWindow, StageWindow {}
 
 /// The backdrop's window. Like the panel's, it never takes key status.
 private final class GroundWindow: UIWindow, StageWindow {

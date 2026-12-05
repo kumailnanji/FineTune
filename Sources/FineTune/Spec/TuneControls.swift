@@ -44,6 +44,15 @@ extension TuneControl {
         if disabled { copy._storage.spec.isEnabled = false }
         return copy
     }
+
+    /// Keeps the dial out of variants: for what is being looked at, not
+    /// what is being designed (which test picture, which sample text).
+    /// A variant neither saves it nor changes it.
+    public func outsideVariants() -> Self {
+        var copy = self
+        copy._storage.spec.inVariants = false
+        return copy
+    }
 }
 
 struct ControlSpec: Identifiable {
@@ -51,6 +60,9 @@ struct ControlSpec: Identifiable {
     var label: String
     var kind: Kind
     var isEnabled = true
+    /// Page, section and label: what a variant knows the dial by.
+    var key = ""
+    var inVariants = true
 
     enum Kind {
         case slider(SliderSpec)

@@ -57,6 +57,8 @@ final class TuneCenter: NSObject, UIGestureRecognizerDelegate {
     /// screen in them has declared a panel.
     private var attachedScenes: [WeakScene] = []
     private var presented: Presented?
+    /// The panel last on show: the one the variants still describe.
+    private var lastShown: Presented?
     private var stage: TuneStage?
     /// A stage on its way down. A new panel takes it down at once, so
     /// two stages never move the same windows.
@@ -115,6 +117,7 @@ final class TuneCenter: NSObject, UIGestureRecognizerDelegate {
         if declarations[id] == nil { order.append(id) }
         declarations[id] = Declaration(anchor: anchor, title: title, nodes: nodes, isPresented: isPresented,
                                        wantsPresented: isPresented.wrappedValue)
+        model.variants.prewarm(title: title)
         scheduleSync()
     }
 
@@ -197,6 +200,19 @@ final class TuneCenter: NSObject, UIGestureRecognizerDelegate {
             model.show(spec)
             publishState()
         }
+        model.variants.setInFront(variantsDescribeFront)
+    }
+
+    /// Whether the panel last shown is the one that would open now: its
+    /// screen is still there, and no other has come in front of it.
+    private var variantsDescribeFront: Bool {
+        guard presented == nil else { return true }
+        let front = order.last { declarations[$0]?.anchor?.window != nil }
+        switch lastShown {
+        case let .declared(id): return front == id
+        case .ambient: return front == nil && ambient != nil
+        case nil: return false
+        }
     }
 
     /// The description on show: a screen's own pages, then the ambient
@@ -205,7 +221,10 @@ final class TuneCenter: NSObject, UIGestureRecognizerDelegate {
         switch presented {
         case let .declared(id):
             guard let declaration = declarations[id] else { return nil }
-            return PanelSpec(title: declaration.title, nodes: declaration.nodes + (ambient?.content() ?? []))
+            // The app's pages come after the screen's own. They belong
+            // to no one screen, so no screen's variant holds their dials.
+            let shared = (ambient?.content() ?? []).compactMap(\.outsideVariants)
+            return PanelSpec(title: declaration.title, nodes: declaration.nodes + shared)
         case .ambient:
             guard let ambient else { return nil }
             return PanelSpec(title: ambient.title, nodes: ambient.content())
@@ -240,10 +259,12 @@ final class TuneCenter: NSObject, UIGestureRecognizerDelegate {
         if let previous = presented, previous != target { withdraw(previous) }
 
         presented = target
+        lastShown = target
         if let ambient {
             if let emptyTitle = ambient.emptyTitle { model.emptyTitle = emptyTitle }
             if let emptyMessage = ambient.emptyMessage { model.emptyMessage = emptyMessage }
         }
+        model.variants.willOpen()
         model.show(spec, initialPage: settings.launchTab)
 
         if stage == nil {
@@ -252,6 +273,15 @@ final class TuneCenter: NSObject, UIGestureRecognizerDelegate {
             let stage = TuneStage(scene: scene, anchor: window, model: model)
             stage.onDismissRequest = { [weak self] in self?.dismissPresented() }
             self.stage = stage
+            // Variants take their pictures from the app's own window.
+            let bounds = scene.coordinateSpace.bounds
+            if bounds.width > 0 { model.variants.screen = bounds.size }
+            model.variants.takePicture = { [weak stage] fresh in stage?.pictureOfApp(fresh: fresh) }
+            model.variants.freeze = { [weak stage] frozen in stage?.setFrozen(frozen) }
+            model.variants.askName = { [weak stage] current, done in
+                guard let stage else { return done(nil) }
+                stage.askName(current: current, done: done)
+            }
             stage.open()
             installRecognizers()
         }
@@ -278,6 +308,7 @@ final class TuneCenter: NSObject, UIGestureRecognizerDelegate {
 
     private func closeStage() {
         presented = nil
+        model.variants.didClose()
         model.remember()
         publishState()
         guard let stage else { return }

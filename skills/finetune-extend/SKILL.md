@@ -21,6 +21,7 @@ Add one only if all of these hold:
 1. **Describe it** in `Sources/FineTune/Spec/TuneControls.swift`.
    - Add a case to `ControlSpec.Kind`, with a small spec struct if it carries more than one binding.
    - If it holds a value, add the case to `ControlSpec.currentValue`: the number its row will be handed to draw.
+   - If that value is part of a design, give it to variants too, in `Sources/FineTune/Panel/Variants.swift`: a case in `variantValue` (how a variant keeps it), in `write` (how a variant sets it) and in `fitted` (what a pasted or saved value is held to). A preset without them is left out of every variant.
    - Add the public preset struct conforming to `TuneControl`. Its initialiser reads the binding once (`_ = value.wrappedValue`) so the owning view observes it, and stores a `ControlSpec`.
    - Bindings are erased to `Double`, `Int` or `Bool` in the spec; generics stop at the initialiser.
    - Doc-comment the type with when to use it. The skills quote these.
